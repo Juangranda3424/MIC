@@ -1,0 +1,19 @@
+model: yolov8n.pt
+data: ml/datasets/processed/weapons_yolo/data.yaml
+
+epochs: 50
+imgsz: 640
+batch: 16
+device: null
+workers: 8
+
+project: ml/experiments
+name: weapons_detect_v1
+exist_ok: false
+
+pretrained: true
+patience: 20
+seed: 42
+deterministic: true
+plots: true
+save: true
