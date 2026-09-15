@@ -1,0 +1,7 @@
+datasets/raw/*
+!datasets/raw/.gitkeep
+datasets/processed/*
+!datasets/processed/.gitkeep
+experiments/**/weights/*.pt
+**/*.cache
+__pycache__/
