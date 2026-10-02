@@ -1,6 +1,7 @@
 # Local datasets
 data/
 /dataset_yolo/
+/ml/datasets/raw/
 
 # Python environments and caches
 .venv/
