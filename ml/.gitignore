@@ -2,6 +2,7 @@ datasets/raw/*
 !datasets/raw/.gitkeep
 datasets/processed/*
 !datasets/processed/.gitkeep
-experiments/**/weights/*.pt
+experiments/*
+!experiments/.gitkeep
 **/*.cache
 __pycache__/
