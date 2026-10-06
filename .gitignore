@@ -15,6 +15,7 @@ __pycache__/
 .coverage.*
 htmlcov/
 .ipynb_checkpoints/
+/ml/datasets/
 
 # Training, prediction, and model artifacts
 /runs/
