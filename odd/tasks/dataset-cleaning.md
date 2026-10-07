@@ -24,6 +24,7 @@ Clean as much data as possible LOCALLY before the next honest training run. Trai
   - Threshold ladder (for the human pass): `<30` 13 imgs, `<40` 77 (all negatives), `<50` 112 (all negatives), `<60` 646, `<75` 1565.
   - Key insight: **every image under sharpness 50 is a negative** — blur only co-occurs with annotated weapons in the 50–60 band (187 images, train 141 / val 19 / test 27, from 43 distinct source videos). Assumption (not yet verified by eye): a blurriest-of-all negative is low risk because a weapon nobody can see is a weapon nobody can learn from — still needs a spot check before deprioritising that group.
   - Final review set generated with `--max-sharpness 60 --only-with-objects` → 187 images → `flagged_01..12.png` in `ml/datasets/processed/reports/blurry/`. The script now deletes stale `flagged_*.png` before writing.
+  - Review UI: `ml/scripts/build_review_gallery.py` builds `reports/blurry/review.html` (self-contained, opens via `file://`). Grid + lightbox, keyboard `←/→` navigate, `K` keep / `D` delete / `U` undo, localStorage persistence, `Exportar CSV` writes `review_decisions.csv`. Verified: 187 embedded entries, 0 broken relative paths, `node --check` passes on the extracted script, all `getElementById` targets exist.
   - Human decision pending.
 - [ ] Step 5 — Perceptual-hash dedup (optional): remove near-identical frames within the same split.
 - [ ] Step 6 — Final validation (`validate_dataset.py` + split overlap check) + commit + push → user trains in Colab.
