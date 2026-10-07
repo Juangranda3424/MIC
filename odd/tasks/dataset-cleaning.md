@@ -18,6 +18,11 @@ Clean as much data as possible LOCALLY before the next honest training run. Trai
   - Verification: `validate_dataset.py` → `7298 imágenes, 3124 objetos, 4174 negativas` (3127→3124 objects, 4171→4174 negatives). `audit_tiny_boxes.py` now reports 15 (train 14 / val 0 / test 1).
 - [ ] Step 3 — Audit 4171 negatives (56%): contact sheets of empty labels to confirm no hidden weapon (a negative containing a weapon teaches the model to ignore weapons).
 - [ ] Step 4 — Blurry/dark detection: Laplacian variance + brightness; delete useless ones or mark them as candidates for the AI improvement module of plus INV-02.
+  - Evidence: `ml/scripts/audit_blurry.py` (new) scores every image (Laplacian variance + mean brightness) and writes `quality_all.csv`, `flagged.csv` and contact sheets under `ml/datasets/processed/reports/blurry/` (gitignored).
+  - Run (2026-10-07): 7298 images. Sharpness min 24.9 / p10 60.7 / median 140.4 / max 668.5. Brightness min 80.5 / median 99.6 / max 143.7 — **no dark or overexposed outliers at all** (absolute thresholds 40/245 never fired).
+  - Flagged at `--max-sharpness 60`: 646 (8.9%), train 457 / val 109 / test 80 — 187 with objects, 459 negatives.
+  - Threshold ladder (for the human pass): `<30` 13 imgs, `<40` 77 (all negatives), `<50` 112, `<60` 646, `<75` 1565. Recommendation: review `<50` first (7 sheets), keep `50-60` as tier 2.
+  - Human decision pending.
 - [ ] Step 5 — Perceptual-hash dedup (optional): remove near-identical frames within the same split.
 - [ ] Step 6 — Final validation (`validate_dataset.py` + split overlap check) + commit + push → user trains in Colab.
 
