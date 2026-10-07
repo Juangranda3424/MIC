@@ -21,7 +21,9 @@ Clean as much data as possible LOCALLY before the next honest training run. Trai
   - Evidence: `ml/scripts/audit_blurry.py` (new) scores every image (Laplacian variance + mean brightness) and writes `quality_all.csv`, `flagged.csv` and contact sheets under `ml/datasets/processed/reports/blurry/` (gitignored).
   - Run (2026-10-07): 7298 images. Sharpness min 24.9 / p10 60.7 / median 140.4 / max 668.5. Brightness min 80.5 / median 99.6 / max 143.7 — **no dark or overexposed outliers at all** (absolute thresholds 40/245 never fired).
   - Flagged at `--max-sharpness 60`: 646 (8.9%), train 457 / val 109 / test 80 — 187 with objects, 459 negatives.
-  - Threshold ladder (for the human pass): `<30` 13 imgs, `<40` 77 (all negatives), `<50` 112, `<60` 646, `<75` 1565. Recommendation: review `<50` first (7 sheets), keep `50-60` as tier 2.
+  - Threshold ladder (for the human pass): `<30` 13 imgs, `<40` 77 (all negatives), `<50` 112 (all negatives), `<60` 646, `<75` 1565.
+  - Key insight: **every image under sharpness 50 is a negative** — blur only co-occurs with annotated weapons in the 50–60 band (187 images, train 141 / val 19 / test 27, from 43 distinct source videos). Assumption (not yet verified by eye): a blurriest-of-all negative is low risk because a weapon nobody can see is a weapon nobody can learn from — still needs a spot check before deprioritising that group.
+  - Final review set generated with `--max-sharpness 60 --only-with-objects` → 187 images → `flagged_01..12.png` in `ml/datasets/processed/reports/blurry/`. The script now deletes stale `flagged_*.png` before writing.
   - Human decision pending.
 - [ ] Step 5 — Perceptual-hash dedup (optional): remove near-identical frames within the same split.
 - [ ] Step 6 — Final validation (`validate_dataset.py` + split overlap check) + commit + push → user trains in Colab.

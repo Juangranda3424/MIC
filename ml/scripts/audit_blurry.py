@@ -74,6 +74,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Solo CSV, no genera contact sheets",
     )
+    parser.add_argument(
+        "--only-with-objects",
+        action="store_true",
+        help="Solo genera hojas de las imágenes que tienen objetos anotados",
+    )
     return parser.parse_args()
 
 
@@ -271,10 +276,18 @@ def main() -> None:
     print(f"CSV completo: {output / 'quality_all.csv'}")
     print(f"CSV marcadas: {output / 'flagged.csv'}")
 
-    if args.skip_sheets or not flagged:
+    if args.only_with_objects:
+        sheet_targets = [item for item in flagged if item.objects > 0]
+        print(f"Hojas limitadas a imágenes con objetos: {len(sheet_targets)}")
+    else:
+        sheet_targets = flagged
+
+    if args.skip_sheets or not sheet_targets:
         return
+    for stale in output.glob("flagged_*.png"):
+        stale.unlink()
     font = ImageFont.load_default()
-    for sheet in render_sheets(dataset, output, flagged, font):
+    for sheet in render_sheets(dataset, output, sheet_targets, font):
         print(f"Contact sheet: {sheet}")
 
 
