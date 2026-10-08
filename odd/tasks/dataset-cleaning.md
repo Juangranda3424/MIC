@@ -25,22 +25,32 @@ Clean as much data as possible LOCALLY before the next honest training run. Trai
   - Key insight: **every image under sharpness 50 is a negative** — blur only co-occurs with annotated weapons in the 50–60 band (187 images, train 141 / val 19 / test 27, from 43 distinct source videos). Assumption (not yet verified by eye): a blurriest-of-all negative is low risk because a weapon nobody can see is a weapon nobody can learn from — still needs a spot check before deprioritising that group.
   - Final review set generated with `--max-sharpness 60 --only-with-objects` → 187 images → `flagged_01..12.png` in `ml/datasets/processed/reports/blurry/`. The script now deletes stale `flagged_*.png` before writing.
   - Review UI: `ml/scripts/build_review_gallery.py` builds `reports/blurry/review.html` (self-contained, opens via `file://`). Grid + lightbox, keyboard `←/→` navigate, `K` keep / `D` delete / `U` undo, localStorage persistence, `Exportar CSV` writes `review_decisions.csv`. Verified: 187 embedded entries, 0 broken relative paths, `node --check` passes on the extracted script, all `getElementById` targets exist.
-  - Human decision pending.
+  - Human review DONE (2026-10-08): user reviewed all 187 in `review.html` and exported `ml/datasets/processed/reports/blurry/review_decisions.csv` → **173 keep / 14 del**.
+  - Deletions applied 2026-10-08: the 14 images + 14 label files were removed from `weapons_yolo` after copying both to `ml/datasets/processed/reports/blurry/deleted/{train,val,test}/` (28 files, the dataset is gitignored so this backup is the only copy). All 14 had `objects=1` (sharpness 55.5–59.6).
+  - Deleted: `train/PCW1_C1_P2_V1_HB_3_00008`, `train/PAW1_C1_P2_V1_HB_4_00014`, `train/PCW9_C1_P2_V1_HB_8_00020`, `val/PAW8_C1_P2_V1_HB_8_00007`, `train/PAW6_C1_P2_V1_HB_4_00017`, `train/PCW1_C1_P2_V1_HB_3_00007`, `train/PAW8_C1_P2_V1_HB_2_00005`, `test/PAW5_C1_P2_V1_HB_4_00015`, `train/PAW8_C1_P2_V1_HB_2_00017`, `train/PAW1_C1_P2_V1_HB_4_00005`, `train/PAW6_C1_P2_V1_HB_4_00014`, `train/PCW9_C1_P2_V1_HB_8_00006`, `train/PAW1_C1_P2_V1_HB_4_00006`, `val/PAW8_C1_P2_V1_HB_8_00018`.
+  - Verification: `validate_dataset.py` → `7284 imágenes, 3110 objetos, 4174 negativas`; 0 orphan labels (7298→7284 imgs, 3124→3110 objects, negatives unchanged at 4174 as expected — all deleted rows were positives).
+  - Step 4 COMPLETE.
 - [ ] Step 5 — Perceptual-hash dedup (optional): remove near-identical frames within the same split.
 - [ ] Step 6 — Final validation (`validate_dataset.py` + split overlap check) + commit + push → user trains in Colab.
 
-## Dataset state (verified 2026-10-06)
-- `ml/datasets/processed/weapons_yolo`: 7298 imgs (train 5101 / val 1097 / test 1100), 3127 objects, 4171 negatives, single class `weapon`, 867M.
-- 18 boxes with area < 0.001 (train 15, val 2, test 1); median weapon area 0.0068 (very small objects, typical CCTV).
+## Dataset state (verified 2026-10-08)
+- `ml/datasets/processed/weapons_yolo`: 7284 imgs (train 5090 / val 1095 / test 1099), 3110 objects, 4174 negatives, single class `weapon`, 867M.
+- 15 tiny boxes remain (all on a real hand-held weapon, kept).
 - Video-grouped split already applied, no leakage (commit `544e431`).
 
 ## Commits on main (not pushed yet)
 - `544e431` fix(ml): split dataset by video to prevent train/test leakage
 - `01d63da` fix(ml): read class names from data.yaml in validate_dataset
+- `3773456` feat(ml): add tiny-box audit script and dataset-cleaning record
+- `5cb11e7` feat(ml): add blurry/dark image quality audit script
+- `2eaa5f9` feat(ml): filter blurry sheets to labelled images and clear stale sheets
+- `e1a7acc` feat(ml): add HTML review gallery generator for image triage
 
 ## Route declaration
 - Step 1: delegated/direct as executed in prior session; commit evidence recorded above.
-- Step 2+: decide per task; delegation triggers apply when 4+ files are needed to understand the work or 2+ non-trivial files are written.
+- Step 2: direct (3 files touched, mechanical deletion with user approval).
+- Step 4 deletion application: direct inline — single CSV-driven loop, no research, no unresolved design decision. Delegation triggers did not fire (1 file read + mechanical operation).
+- Step 3/5: decide per task; delegation triggers apply when 4+ files are needed to understand the work or 2+ non-trivial files are written.
 
 ## Next step
-Step 3: contact sheets of the 4174 negatives (56%) to confirm no hidden weapon.
+Step 5: perceptual-hash dedup script. Step 3 (negatives triage) and Step 6 (final validation + commit + push) remain.
