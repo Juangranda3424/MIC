@@ -16,7 +16,15 @@ Clean as much data as possible LOCALLY before the next honest training run. Trai
   - Evidence: `ml/scripts/audit_tiny_boxes.py` (new) generates contact sheets + CSV manifest. Output: `ml/datasets/processed/reports/tiny_boxes/` (gitignored via `ml/.gitignore`). Reproduces the 18 boxes exactly (train 15 / val 2 / test 1).
   - Audit result: 15 boxes sit on a hand-held weapon at the person's hand/hip — kept. 3 were off-target and deleted on user approval: `val/PCW7_C2_P5_V3_HB_2_00018`, `val/PCW7_C2_P5_V3_HB_2_00019` (box on a printed photo of the wall banner) and `train/PCH5_C2_P3_V1_HB_1_00016` (box on empty wall left of the running person's head).
   - Verification: `validate_dataset.py` → `7298 imágenes, 3124 objetos, 4174 negativas` (3127→3124 objects, 4171→4174 negatives). `audit_tiny_boxes.py` now reports 15 (train 14 / val 0 / test 1).
-- [ ] Step 3 — Audit 4171 negatives (56%): contact sheets of empty labels to confirm no hidden weapon (a negative containing a weapon teaches the model to ignore weapons).
+- [ ] Step 3 — Triage of the 4174 negatives. Tooling DONE (2026-10-08), human pass pending.
+  - Evidence: `ml/scripts/audit_negatives.py` (new). Model-free triage ordered by suspicion using the clip's own frame timeline (no torch/ultralytics locally; division of labor keeps heavy inference in Colab):
+    - `rodeado` (51): negative with a weapon-annotated frame BEFORE and AFTER in the same clip — highest suspicion, reviewable by eye. CSV `tier_rodeado.csv` + 4 contact sheets.
+    - `adyacente` (1077): within 2 frames of an annotated weapon.
+    - `lejano` (925): in a clip that has weapons, but far from them.
+    - `vacio` (2121): clips with no weapon at all (empty scene) — low risk, spot-check only.
+  - Rationale: 2053 of 4174 negatives (49%) live in clips that DO contain weapons; median distance from a mixed-clip negative to the nearest annotated frame is 2.
+  - Caveat: the 51 sheets show people walking, but at contact-sheet scale it is NOT possible to confirm whether a weapon is held. Human decision pending, same criteria as Step 4 (can the weapon be distinguished?).
+  - Decision taken (user, 2026-10-08): keep the video-grouped split; the 5 physical scenes appearing in train/val/test is accepted because deployment is on these same fixed cameras. Eval measures "same scene, new moment".
 - [ ] Step 4 — Blurry/dark detection: Laplacian variance + brightness; delete useless ones or mark them as candidates for the AI improvement module of plus INV-02.
   - Evidence: `ml/scripts/audit_blurry.py` (new) scores every image (Laplacian variance + mean brightness) and writes `quality_all.csv`, `flagged.csv` and contact sheets under `ml/datasets/processed/reports/blurry/` (gitignored).
   - Run (2026-10-07): 7298 images. Sharpness min 24.9 / p10 60.7 / median 140.4 / max 668.5. Brightness min 80.5 / median 99.6 / max 143.7 — **no dark or overexposed outliers at all** (absolute thresholds 40/245 never fired).
@@ -63,6 +71,7 @@ Clean as much data as possible LOCALLY before the next honest training run. Trai
 - Step 2: direct (3 files touched, mechanical deletion with user approval).
 - Step 4 deletion application: direct inline — single CSV-driven loop, no research, no unresolved design decision. Delegation triggers did not fire (1 file read + mechanical operation).
 - Step 5: direct inline — one new script (`ml/scripts/audit_duplicates.py`), verification done with throwaway analysis in the shell. Delegation triggers did not fire (1 file written); the mapping was already established by Step 4 tooling.
+- Step 3: direct inline — one new script (`ml/scripts/audit_negatives.py`), built on the clip-timeline insight discovered in the shell. Delegation triggers did not fire (1 file written).
 
 ## Next step
-Decision needed: whether the scene-level split overlap (all 5 physical scenes in train/val/test) is acceptable for the intended evaluation. Then Step 3 (negatives triage) and Step 6 (final validation + commit + push).
+Human review of the 51 `rodeado` negatives (4 contact sheets under `reports/negatives/`), then Step 6 (final validation + commit + push). Split decision is settled: keep video-grouped.
