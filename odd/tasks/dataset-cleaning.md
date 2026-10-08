@@ -30,13 +30,25 @@ Clean as much data as possible LOCALLY before the next honest training run. Trai
   - Deleted: `train/PCW1_C1_P2_V1_HB_3_00008`, `train/PAW1_C1_P2_V1_HB_4_00014`, `train/PCW9_C1_P2_V1_HB_8_00020`, `val/PAW8_C1_P2_V1_HB_8_00007`, `train/PAW6_C1_P2_V1_HB_4_00017`, `train/PCW1_C1_P2_V1_HB_3_00007`, `train/PAW8_C1_P2_V1_HB_2_00005`, `test/PAW5_C1_P2_V1_HB_4_00015`, `train/PAW8_C1_P2_V1_HB_2_00017`, `train/PAW1_C1_P2_V1_HB_4_00005`, `train/PAW6_C1_P2_V1_HB_4_00014`, `train/PCW9_C1_P2_V1_HB_8_00006`, `train/PAW1_C1_P2_V1_HB_4_00006`, `val/PAW8_C1_P2_V1_HB_8_00018`.
   - Verification: `validate_dataset.py` → `7284 imágenes, 3110 objetos, 4174 negativas`; 0 orphan labels (7298→7284 imgs, 3124→3110 objects, negatives unchanged at 4174 as expected — all deleted rows were positives).
   - Step 4 COMPLETE.
-- [ ] Step 5 — Perceptual-hash dedup (optional): remove near-identical frames within the same split.
+- [x] Step 5 — Perceptual-hash dedup (2026-10-08): audited, **nothing to delete**.
+  - Evidence: `ml/scripts/audit_duplicates.py` (new). Two-stage test: pHash 64-bit as cheap candidate filter (1,732,364 candidate pairs at distance <= 4), then real pixel MSE on 128x128 grayscale (117,666 confirmed at MSE <= 25). Output: `reports/duplicates/duplicate_pairs.csv`, `duplicate_groups.csv`, 12 contact sheets (gitignored).
+  - Why two stages: pHash alone reported 1,732,364 pairs including 762,335 "cross-split" — a false alarm. Fixed CCTV cameras make different scenes collide on low-frequency structure; measured MSE at 512px for hash-identical pairs ranged 3.9 to 159. Pipeline verified against random hashes (odd distances present) and DCT verified orthogonal (1e-15 vs reference DCT-II).
+  - Findings (7,284 imgs, 398 clip files, 5 physical scenes: C1_P1, C1_P2, C1_P4, C2_P3, C2_P5):
+    - **0 byte-identical files.**
+    - **0 cross-scene near-duplicates**: every confirmed pair belongs to the same physical scene. No duplicated footage between scenes.
+    - **0 same-video pairs cross splits** — confirms the video-grouped split (544e431) is intact.
+    - 117,666 confirmed pairs: misma_escena 105,421 (53,536 cross-split), misma_sesion 6,567 (2,882 cross-split), mismo_video 5,678.
+    - **Scene overlap across splits**: all 5 physical scenes appear in train, val and test (inherent to split-by-video with fixed cameras). Eval therefore measures "same scene, new moment", not generalization to unseen scenes.
+    - Cross-split pairs with a weapon annotated in BOTH images: 77, none with MSE <= 5 (lowest 5.59) — i.e. different moments, not leaked moments.
+    - Temporal redundancy: 5,678 near-identical same-video pairs; optional subsampling, no correctness impact.
+  - Conclusion: no deletions recommended. Decision on scene-level split left to the user (see decision below).
 - [ ] Step 6 — Final validation (`validate_dataset.py` + split overlap check) + commit + push → user trains in Colab.
 
 ## Dataset state (verified 2026-10-08)
 - `ml/datasets/processed/weapons_yolo`: 7284 imgs (train 5090 / val 1095 / test 1099), 3110 objects, 4174 negatives, single class `weapon`, 867M.
 - 15 tiny boxes remain (all on a real hand-held weapon, kept).
-- Video-grouped split already applied, no leakage (commit `544e431`).
+- Video-grouped split already applied, no video-level leakage (commit `544e431`, re-confirmed by Step 5).
+- Only 5 physical scenes (C1_P1, C1_P2, C1_P4, C2_P3, C2_P5), all present in train, val and test.
 
 ## Commits on main (not pushed yet)
 - `544e431` fix(ml): split dataset by video to prevent train/test leakage
@@ -50,7 +62,7 @@ Clean as much data as possible LOCALLY before the next honest training run. Trai
 - Step 1: delegated/direct as executed in prior session; commit evidence recorded above.
 - Step 2: direct (3 files touched, mechanical deletion with user approval).
 - Step 4 deletion application: direct inline — single CSV-driven loop, no research, no unresolved design decision. Delegation triggers did not fire (1 file read + mechanical operation).
-- Step 3/5: decide per task; delegation triggers apply when 4+ files are needed to understand the work or 2+ non-trivial files are written.
+- Step 5: direct inline — one new script (`ml/scripts/audit_duplicates.py`), verification done with throwaway analysis in the shell. Delegation triggers did not fire (1 file written); the mapping was already established by Step 4 tooling.
 
 ## Next step
-Step 5: perceptual-hash dedup script. Step 3 (negatives triage) and Step 6 (final validation + commit + push) remain.
+Decision needed: whether the scene-level split overlap (all 5 physical scenes in train/val/test) is acceptable for the intended evaluation. Then Step 3 (negatives triage) and Step 6 (final validation + commit + push).
