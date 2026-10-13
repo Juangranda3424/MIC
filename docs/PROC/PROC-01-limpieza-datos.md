@@ -10,7 +10,7 @@ Este procedimiento deja por escrito qué se revisó, con qué criterio y qué se
 
 - Dataset YOLO: `ml/datasets/processed/weapons_yolo` (imágenes + labels, clase única `weapon`).
 - Fuente original de los datos: Ruiz-Santaquiteria, Jesús; Muñoz, Juan Daniel; Maigler, Francisco José; Déniz, Óscar; Bueno, Gloria (2023), "Action recognition and object detection dataset for firearm-related actions", Mendeley Data, V2, doi: 10.17632/bbzpxhd22j.2
-- Scripts de auditoría: `ml/scripts/` (`validate_dataset.py`, `audit_tiny_boxes.py`, `audit_blurry.py`, `build_review_gallery.py`, `audit_negatives.py`, `audit_duplicates.py`, `split_yolo_dataset.py`).
+- Scripts de auditoría: `ml/data_cleaning/` (`validate_dataset.py`, `audit_tiny_boxes.py`, `audit_blurry.py`, `build_review_gallery.py`, `audit_negatives.py`, `audit_duplicates.py`, `split_yolo_dataset.py`).
 
 ## Pasos realizados
 

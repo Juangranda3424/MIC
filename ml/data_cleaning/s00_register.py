@@ -11,7 +11,7 @@ lighting, event_windows) are written blank.
 The input root is strictly read-only; the output must live outside of it.
 
 Usage:
-    python -m ml.pipeline.s00_register \
+    python -m ml.data_cleaning.s00_register \
         --input /path/to/videos \
         --output ml/datasets/interim/manifest.csv \
         --source public

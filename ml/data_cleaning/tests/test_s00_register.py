@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ml.pipeline import s00_register as s00
+from ml.data_cleaning import s00_register as s00
 
 DEFAULT_RE = s00.DEFAULT_NAME_REGEX
 

@@ -13,7 +13,7 @@ leakage). Use --split-by frame only for debugging.
 Also generates a data.yaml with a single class: 0 = weapon.
 
 Usage:
-    python ml/scripts/split_yolo_dataset.py \
+    python ml/data_cleaning/split_yolo_dataset.py \
         --source ml/datasets/raw/frames \
         --output ml/datasets/processed/weapons_yolo \
         --train 0.70 --val 0.15 --test 0.15 \

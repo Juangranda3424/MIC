@@ -18,7 +18,7 @@ Make the local data-cleaning flow reproducible and start from videos (stage 0 fi
 
 ## Tasks
 - [x] T1 `s00_register`: build `manifest.csv` (ffprobe + sha256, camera/location/subject from name, license from `label.json` when present, blank consent field for video-only sources).
-  - Evidence: `python3 -m unittest discover -s ml/tests -t .` -> 14 tests OK (RED observed first as import error). Real run: 398 videos (Handgun 141 / Machine_Gun 139 / No_Gun 118), locations P1..P5, 0 duplicates, 0 ffprobe failures.
+  - Evidence: `python3 -m unittest discover -s ml/data_cleaning/tests -t .` -> 14 tests OK (RED observed first as import error). Real run: 398 videos (Handgun 141 / Machine_Gun 139 / No_Gun 118), locations P1..P5, 0 duplicates, 0 ffprobe failures.
   - Finding: 119 videos have no license (all 118 No_Gun have no `label.json`, plus 1 Handgun). `--strict` therefore fails on this dataset until license/consent are filled by a human.
   - Route: delegated direct (one writer; script + tests = 2 non-trivial files).
 - [ ] T2 Frozen group split by `location_id` -> `split_assignment.csv`, with asserts (no group in two splits, no hash shared, every class in every split).
