@@ -203,7 +203,7 @@ PAGE = r"""<!DOCTYPE html>
 <script>
 const DATA = __DATA__;
 const KEY = "__STORAGE_KEY__";
-const decisions = Object.assign({}, JSON.parse(localStorage.getItem(KEY) || "{}"));
+let decisions = Object.assign({}, JSON.parse(localStorage.getItem(KEY) || "{}"));
 
 const grid = document.getElementById("grid");
 const viewer = document.getElementById("viewer");
