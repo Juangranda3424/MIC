@@ -42,3 +42,4 @@ Thumbs.db
 # Local agent/runtime indexes
 .atl/
 .codegraph/
+.opencode/
