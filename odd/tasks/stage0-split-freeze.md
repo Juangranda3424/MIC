@@ -25,7 +25,7 @@ Splitting after labeling lets labeling decisions leak test information into trai
 ## Tasks
 - [x] T1 Add `license_or_consent` to the manifest (`--license` CLI arg applied per run) and exclusion criterion `missing_license`. Route: delegated writer.
 - [x] T2 New `split` stage: assign groups from config, write `split_assignment.csv`, freeze test, leakage/coverage checks. Route: delegated writer (stopped by user after code/tests), finished inline by parent (runs, README, commit).
-- [ ] T3 Document the split, the freeze and the limitations in PROC-01. Route: delegated writer.
+- [x] T3 Document the split, the freeze and the limitations in PROC-01. Route: inline (single passive doc section). Evidence: structural readback; counts match the T2 run.
 
 ## Acceptance criteria
 - Every accepted video has exactly one split; an unassigned location fails the run.
@@ -42,4 +42,4 @@ Strategy: ask-on-risk. Forecast ~500 authored lines; split into PRs if over budg
 - T2: suite `Ran 83 tests, OK`. Register with `--license "CC BY-NC 3.0"`: 397 accepted. Split run: train 279 (70.3%), val 50 (12.6%), test 68 (17.1%), exit 0; warnings V1 in all splits, C2 missing from val/test. Frozen test: 68 videos in `split/config/split_groups.json`. Negative checks (exit 1): tampered freeze, empty val (category missing), unassigned P5.
 
 ## Next step
-T3.
+Stage 0 done. Next curation stage: frame extraction with technical flags (stage 1).

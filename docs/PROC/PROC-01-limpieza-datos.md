@@ -150,5 +150,30 @@ Casos que no excluyen el video:
 
 La etapa `s00_register` aplica estos criterios automáticamente en cada ejecución, incluidas las que registren videos nuevos, y escribe el resultado en las columnas `status` y `exclusion_reason` del manifest.
 
+## Paso 2: Partición y congelamiento del test
+
+La partición en entrenamiento, validación y prueba se decide antes de etiquetar. Si se hiciera después, las decisiones de etiquetado y de limpieza podrían usar información del conjunto de prueba y la métrica final quedaría inflada. Se divide por grupos y no por fotogramas, porque los fotogramas de una misma grabación comparten condiciones de captura y repartirlos entre conjuntos sobrestima la precisión (Folkman et al., 2025). El grupo es el lugar (`location_id`), siguiendo la recomendación de UCLM de probar en ubicaciones no vistas (Ruiz-Santaquiteria et al., 2024).
+
+La etapa `split` asigna cada video aceptado al conjunto de su lugar y escribe `split_assignment.csv`. La asignación se guarda en `ml/data_cleaning/split/config/split_groups.json`, que se versiona en git.
+
+| Conjunto | Lugares | Videos | Porcentaje | arma_de_fuego | sin_objeto |
+|---|---|---|---|---|---|
+| Entrenamiento | P1, P3, P5 | 279 | 70,3 % | 190 | 89 |
+| Validación | P4 | 50 | 12,6 % | 36 | 14 |
+| Prueba | P2 | 68 | 17,1 % | 53 | 15 |
+
+Reglas:
+
+- Un lugar pertenece a un solo conjunto. Los lugares nuevos de las grabaciones propias se asignan completos y de forma explícita en la configuración; si aparece un lugar sin asignar, la etapa se detiene.
+- Cada clase presente en el manifest debe aparecer en los tres conjuntos.
+- Un mismo archivo (mismo `sha256`) no puede estar en dos conjuntos.
+- El conjunto de prueba queda congelado: la configuración guarda el identificador y el hash de sus 68 videos. Cualquier ejecución que produzca un test distinto se detiene. Para cambiarlo hay que descongelarlo de forma explícita, justificar el cambio y volver a congelarlo.
+
+Limitaciones:
+
+- La persona V1 aparece en los cinco lugares, por lo que con UCLM no es posible separar los conjuntos por persona además de por lugar.
+- El conjunto de prueba solo contiene videos de la cámara C1; la cámara C2 solo está en entrenamiento.
+- Los campos `session_date` y `event_windows` (momentos en que el arma es visible) quedan pendientes hasta incorporar las grabaciones propias.
+
 ## Fuentes:
 
