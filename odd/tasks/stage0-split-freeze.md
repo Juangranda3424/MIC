@@ -24,7 +24,7 @@ Splitting after labeling lets labeling decisions leak test information into trai
 
 ## Tasks
 - [x] T1 Add `license_or_consent` to the manifest (`--license` CLI arg applied per run) and exclusion criterion `missing_license`. Route: delegated writer.
-- [ ] T2 New `split` stage: assign groups from config, write `split_assignment.csv`, freeze test, leakage/coverage checks. Route: delegated writer.
+- [x] T2 New `split` stage: assign groups from config, write `split_assignment.csv`, freeze test, leakage/coverage checks. Route: delegated writer (stopped by user after code/tests), finished inline by parent (runs, README, commit).
 - [ ] T3 Document the split, the freeze and the limitations in PROC-01. Route: delegated writer.
 
 ## Acceptance criteria
@@ -39,5 +39,7 @@ Strategy: ask-on-risk. Forecast ~500 authored lines; split into PRs if over budg
 ## Progress / evidence
 - T1 (route: delegated writer; trigger: 2+ non-trivial files). RED: 49 tests, 3 failures + 19 errors (new column/criterion missing). GREEN: `.venv/bin/python -m unittest discover -s ml/data_cleaning/tests -t .` → Ran 49, OK. Commit: see git log (`feat(ml): record license or consent per video in the manifest`).
 
+- T2: suite `Ran 83 tests, OK`. Register with `--license "CC BY-NC 3.0"`: 397 accepted. Split run: train 279 (70.3%), val 50 (12.6%), test 68 (17.1%), exit 0; warnings V1 in all splits, C2 missing from val/test. Frozen test: 68 videos in `split/config/split_groups.json`. Negative checks (exit 1): tampered freeze, empty val (category missing), unassigned P5.
+
 ## Next step
-T2.
+T3.
