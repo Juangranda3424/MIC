@@ -1,0 +1,14 @@
+{
+  "fps": 2.0,
+  "jpeg_quality": 2,
+  "saturation_value": 250,
+  "discard": {
+    "black_max_luma": 8.0,
+    "frozen_max_diff": 0.0
+  },
+  "flags": {
+    "min_sharpness": null,
+    "min_luma": null,
+    "max_saturated_pct": null
+  }
+}
