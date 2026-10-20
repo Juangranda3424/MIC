@@ -3,6 +3,9 @@
 Walks the input root for video files, hashes them (streaming sha256), probes
 them with ffprobe and writes one CSV row per video. Metadata encoded in the
 file name (camera, location, subject) is parsed with a configurable regex.
+The raw class (top-level folder, else the name prefix such as ``AF``) is kept
+in ``source_category`` and mapped to a unified ``category``
+(arma_de_fuego, cuchillo, objeto_no_peligroso, sin_objeto).
 A ``label.json`` next to the video only sets ``has_label_json``; datasets
 without it work too. Each row also carries the ffprobe fields and a
 video-level ``status`` (accepted / pending_label / excluded) with an

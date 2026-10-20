@@ -8,7 +8,7 @@ Run everything from the repository root. Datasets and reports live under `ml/dat
 
 | Module | Purpose |
 |---|---|
-| `register/` (stage 0) | Build `manifest.csv` from videos (ffprobe fps/resolution/duration/codec, sha256, camera/location/subject) with per-video `status` (accepted/pending_label/excluded) and `exclusion_reason`. |
+| `register/` (stage 0) | Build `manifest.csv` from videos (ffprobe fps/resolution/duration/codec, sha256, camera/location/subject, unified `category` plus raw `source_category`) with per-video `status` (accepted/pending_label/excluded) and `exclusion_reason`. |
 
 Run: `python -m ml.data_cleaning.register --input <videos root> --output <manifest.csv>`
 (`python -m ml.data_cleaning.s00_register ...` is a compatibility shim with identical behavior.)
@@ -17,7 +17,7 @@ Run: `python -m ml.data_cleaning.register --input <videos root> --output <manife
 
 | Path | Layer / responsibility |
 |---|---|
-| `domain/` | Pure rules: `naming.py` (name regex), `criteria.py` (thresholds, `evaluate_row`), `video_record.py` (`VideoRecord`, `COLUMNS`). No I/O. |
+| `domain/` | Pure rules: `categories.py` (unified categories `arma_de_fuego`/`cuchillo`/`objeto_no_peligroso`/`sin_objeto`, source-label and name-code mapping), `naming.py` (name regex), `criteria.py` (thresholds, `evaluate_row`), `video_record.py` (`VideoRecord`, `COLUMNS`). No I/O. |
 | `ports.py` | `VideoProbe` / `ProbeResult` contracts. |
 | `adapters/` | I/O: `ffprobe_probe.py`, `filesystem.py` (scan, sha256, label.json), `csv_manifest.py`. |
 | `application/build_manifest.py` | Use case: scan → probe → dedup → status, plus summary lines. |

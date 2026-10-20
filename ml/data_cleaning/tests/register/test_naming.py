@@ -17,7 +17,7 @@ class ParseNameTest(unittest.TestCase):
         self.assertNotIn("take", r)
 
     def test_own_recording_convention(self):
-        r = parse_name("HG_C01_P003_V02_T004", DEFAULT_NAME_REGEX)
+        r = parse_name("AF_C01_P003_V02_T004", DEFAULT_NAME_REGEX)
         self.assertEqual(r["camera_id"], "C01")
         self.assertEqual(r["location_id"], "P003")
         self.assertEqual(r["subject_id"], "V02")

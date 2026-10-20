@@ -8,14 +8,15 @@ from pathlib import Path
 
 from ..adapters.ffprobe_probe import probe_video
 from ..adapters.filesystem import find_videos, has_label_json, sha256_file, video_id_for
+from ..domain.categories import resolve_category
 from ..domain.criteria import evaluate_row
 from ..domain.naming import blank_metadata, parse_name
 from ..domain.video_record import VideoRecord
 from ..ports import VideoProbe
 
 
-def _category_for(rel: Path, video_id: str) -> str:
-    """Return the top-level folder as category, or blank for flat layouts."""
+def _folder_for(rel: Path, video_id: str) -> str:
+    """Return the top-level folder (raw class label), or blank for flat layouts."""
     return rel.parts[0] if len(rel.parts) > 1 and rel.parts[0] != video_id else ""
 
 
@@ -38,8 +39,9 @@ def build_manifest(
 ) -> tuple[list[dict], dict]:
     """Register every video under ``root``.
 
-    Steps: scan and hash files, parse name metadata, probe each video, mark
-    sha256 duplicates (after sorting), then evaluate status per row.
+    Steps: scan and hash files, resolve the unified category (folder label,
+    else name prefix), parse name metadata, probe each video, mark sha256
+    duplicates (after sorting), then evaluate status per row.
 
     Args:
         root: Read-only input folder.
@@ -66,9 +68,11 @@ def build_manifest(
         probed = probe(path)
         if probed is None:
             stats["probe_failures"] += 1
+        source_category, category = resolve_category(_folder_for(rel, video_id), video_id)
         record = VideoRecord(
             video_id=video_id,
-            category=_category_for(rel, video_id),
+            category=category,
+            source_category=source_category,
             rel_path=rel.as_posix(),
             sha256=sha256_file(path),
             **parts,
@@ -93,14 +97,15 @@ def summary_lines(rows: list[dict], stats: dict) -> list[str]:
         stats: Stats dict from ``build_manifest``.
 
     Returns:
-        Lines with totals by category, location, status and exclusion reason.
+        Lines with totals by unified category (``(blank)`` when unknown),
+        location, status and exclusion reason.
     """
     def counts(values) -> dict:
         return dict(sorted(Counter(values).items()))
 
     return [
         f"videos: {len(rows)}",
-        f"by category: {counts(r['category'] for r in rows)}",
+        f"by category: {counts(r['category'] or '(blank)' for r in rows)}",
         f"by location: {counts(r['location_id'] or '(blank)' for r in rows)}",
         f"duplicates: {stats['duplicates']}",
         f"ffprobe failures: {stats['probe_failures']}",

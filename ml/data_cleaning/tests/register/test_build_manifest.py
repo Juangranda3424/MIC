@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ml.data_cleaning.register.application.build_manifest import build_manifest
+from ml.data_cleaning.register.application.build_manifest import build_manifest, summary_lines
 from ml.data_cleaning.register.domain.naming import DEFAULT_NAME_REGEX
 from ml.data_cleaning.register.domain.video_record import COLUMNS
 
@@ -33,7 +33,10 @@ class BuildManifestTest(_TmpRootCase):
         self.assertEqual(by_id["PAH1_C1_P1_V1_HB_1"]["has_label_json"], "true")
         self.assertEqual(by_id["PAH1_C1_P2_V1_NG_1"]["has_label_json"], "false")
         self.assertEqual(by_id["PAH1_C1_P1_V1_HB_1"]["rel_path"], "Handgun/PAH1_C1_P1_V1_HB_1/video.mp4")
-        self.assertEqual(by_id["PAH1_C1_P1_V1_HB_1"]["category"], "Handgun")
+        self.assertEqual(by_id["PAH1_C1_P1_V1_HB_1"]["category"], "arma_de_fuego")
+        self.assertEqual(by_id["PAH1_C1_P1_V1_HB_1"]["source_category"], "Handgun")
+        self.assertEqual(by_id["PAH1_C1_P2_V1_NG_1"]["category"], "sin_objeto")
+        self.assertEqual(by_id["PAH1_C1_P2_V1_NG_1"]["source_category"], "No_Gun")
         self.assertEqual(by_id["PAH1_C1_P1_V1_HB_1"]["source"], "public")
 
     def test_duplicates_by_hash(self):
@@ -80,6 +83,54 @@ class BuildManifestTest(_TmpRootCase):
         make_video(self.root, "No_Gun", "PAH1_C1_P1_V1_NG_1", b"x")
         rows, _ = self.build()
         self.assertEqual(list(rows[0].keys()), COLUMNS)
+
+
+class CategoryResolutionTest(_TmpRootCase):
+    def make_flat(self, rel: str, data: bytes) -> None:
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+    def test_folder_label_wins(self):
+        make_video(self.root, "Knife", "AF_C01_P003_V02_T004", b"k", "x")
+        row = self.build()[0][0]
+        self.assertEqual((row["category"], row["source_category"]), ("cuchillo", "Knife"))
+
+    def test_name_prefix_for_flat_own_recordings(self):
+        for i, code in enumerate(("AF", "CU", "ONP", "SO")):
+            self.make_flat(f"{code}_C01_P003_V02_T00{i}.mp4", code.encode())
+        rows, _ = self.build()
+        got = {r["source_category"]: r["category"] for r in rows}
+        self.assertEqual(got, {
+            "AF": "arma_de_fuego", "CU": "cuchillo",
+            "ONP": "objeto_no_peligroso", "SO": "sin_objeto",
+        })
+
+    def test_name_prefix_when_folder_unmapped(self):
+        self.make_flat("grabaciones/SO_C01_P003_V02_T004.mp4", b"s")
+        row = self.build()[0][0]
+        self.assertEqual((row["category"], row["source_category"]), ("sin_objeto", "SO"))
+        self.assertEqual(row["status"], "accepted")
+
+    def test_unknown_category_keeps_folder_value(self):
+        make_video(self.root, "Rifle", "XX_C01_P003_V02_T004", b"r", "x")
+        row = self.build()[0][0]
+        self.assertEqual((row["category"], row["source_category"]), ("", "Rifle"))
+        self.assertEqual((row["status"], row["exclusion_reason"]), ("excluded", "unknown_category"))
+
+    def test_unknown_category_flat_keeps_prefix(self):
+        self.make_flat("XX_C01_P003_V02_T004.mp4", b"r")
+        row = self.build()[0][0]
+        self.assertEqual((row["category"], row["source_category"]), ("", "XX"))
+        self.assertEqual(row["exclusion_reason"], "unknown_category")
+
+    def test_summary_by_unified_category(self):
+        make_video(self.root, "Handgun", "PAH1_C1_P1_V1_HB_1", b"a", "x")
+        make_video(self.root, "Machine_Gun", "PAH1_C1_P1_V1_MG_1", b"m", "x")
+        make_video(self.root, "No_Gun", "PAH1_C1_P2_V1_NG_1", b"b")
+        rows, stats = self.build()
+        lines = summary_lines(rows, stats)
+        self.assertIn("by category: {'arma_de_fuego': 2, 'sin_objeto': 1}", lines)
 
 
 class ProbeColumnsTest(_TmpRootCase):
