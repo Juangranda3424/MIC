@@ -8,9 +8,10 @@ Run everything from the repository root. Datasets and reports live under `ml/dat
 
 | Module | Purpose |
 |---|---|
-| `register/` (stage 0) | Build `manifest.csv` from videos (ffprobe fps/resolution/duration/codec, sha256, camera/location/subject, unified `category` plus raw `source_category`) with per-video `status` (accepted/pending_label/excluded) and `exclusion_reason`. |
+| `register/` (stage 0) | Build `manifest.csv` from videos (ffprobe fps/resolution/duration/codec, sha256, camera/location/subject, unified `category` plus raw `source_category`, `license_or_consent`) with per-video `status` (accepted/pending_label/excluded) and `exclusion_reason`. |
 
-Run: `python -m ml.data_cleaning.register --input <videos root> --output <manifest.csv>`
+Run: `python -m ml.data_cleaning.register --input <videos root> --output <manifest.csv> --license "CC BY-NC 3.0"`
+(`--license` and `--environment` apply to every row of the run; a blank license excludes the row with `missing_license`.)
 (`python -m ml.data_cleaning.s00_register ...` is a compatibility shim with identical behavior.)
 
 ### `register/` layout

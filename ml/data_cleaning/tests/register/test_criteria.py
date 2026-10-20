@@ -11,6 +11,7 @@ from ml.data_cleaning.register.domain.video_record import COLUMNS
 def base_row(**overrides) -> dict:
     row = {
         "category": "sin_objeto", "camera_id": "C1", "location_id": "P1", "subject_id": "V1",
+        "license_or_consent": "CC BY-NC 3.0",
         "has_label_json": "false", "duplicate_of": "", "fps": 30.0, "width": 640,
         "height": 480, "duration_s": 2.5, "codec": "h264",
     }
@@ -24,7 +25,11 @@ class ColumnsTest(unittest.TestCase):
             COLUMNS[-7:],
             ["fps", "width", "height", "duration_s", "codec", "status", "exclusion_reason"],
         )
-        self.assertEqual(COLUMNS[:12][-1], "duplicate_of")
+        self.assertEqual(COLUMNS[:13][-1], "duplicate_of")
+
+    def test_license_after_source(self):
+        idx = COLUMNS.index("source")
+        self.assertEqual(COLUMNS[idx + 1], "license_or_consent")
 
     def test_source_category_after_category(self):
         idx = COLUMNS.index("category")
@@ -58,6 +63,14 @@ class EvaluateRowTest(unittest.TestCase):
         self.assertExcluded(base_row(fps=14.9), "low_fps")
         self.assertExcluded(base_row(fps=None), "low_fps")
         self.assertExcluded(base_row(fps=""), "low_fps")
+
+    def test_missing_license(self):
+        self.assertExcluded(base_row(license_or_consent=""), "missing_license")
+        self.assertExcluded(base_row(license_or_consent=None), "missing_license")
+
+    def test_missing_license_is_last_rule(self):
+        self.assertExcluded(base_row(license_or_consent="", fps=1), "low_fps")
+        self.assertExcluded(base_row(license_or_consent="", duplicate_of="x"), "duplicate")
 
     def test_first_failing_rule_wins(self):
         self.assertExcluded(base_row(duplicate_of="x", category="Rifle", width=10), "duplicate")

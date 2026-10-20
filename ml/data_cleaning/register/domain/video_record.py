@@ -12,7 +12,9 @@ class VideoRecord:
     """One registered video, i.e. one manifest.csv row.
 
     ``category`` is the unified category (blank when unknown) and
-    ``source_category`` the raw label it was mapped from. Probe fields hold
+    ``source_category`` the raw label it was mapped from.
+    ``license_or_consent`` holds the dataset license or the consent reference
+    of an own recording (blank when unknown). Probe fields hold
     ``""`` when ffprobe failed or reported nothing.
     """
 
@@ -25,6 +27,7 @@ class VideoRecord:
     location_id: str
     subject_id: str
     source: str
+    license_or_consent: str
     environment: str
     has_label_json: str
     duplicate_of: str = ""

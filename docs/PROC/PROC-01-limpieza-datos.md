@@ -113,6 +113,7 @@ Antes de extraer frames se registra una fila por video en el `manifest.csv` (eta
 | `location_id` | Lugar o escena física (P1..P5) | Clave del split: una misma escena no puede estar en train y en test (evita fuga de datos) |
 | `subject_id` | Persona que aparece (V1..V4) | Revisar el desbalance entre personas (V1 tiene 262 videos, V3 y V4 solo 25) |
 | `source` | Origen del video (dataset público o grabación propia) | Mantener la trazabilidad de la procedencia |
+| `license_or_consent` | Licencia del dataset público (por ejemplo `CC BY-NC 3.0`) o referencia al consentimiento de la grabación propia | Usar solo videos con permiso documentado; se asigna por ejecución con `--license` |
 | `environment` | Condición de captura (iluminación y clima) | Verificar variedad de condiciones, clave para que el modelo generalice |
 | `has_label_json` | Indica si el video trae etiquetas COCO (`label.json`) | Separar videos ya etiquetados de los que solo traen video |
 | `duplicate_of` | `video_id` del video idéntico, si existe | Excluir duplicados sin borrar el original |
@@ -139,6 +140,7 @@ Un video se acepta cuando cumple todos los criterios. Si incumple uno, se excluy
 | `missing_metadata` | Cámara, lugar y persona deben estar identificados | `camera_id`, `location_id` y `subject_id` no vacíos | Sin lugar ni persona no se puede asignar el video a un split sin fuga |
 | `low_resolution` | La resolución debe ser de al menos 640×480 | Ancho y alto de ffprobe | Es la resolución mínima del dataset UCLM (cámara C1); por debajo, el arma ocupa muy pocos píxeles |
 | `low_fps` | La tasa de captura debe ser de al menos 15 fps | fps de ffprobe | Coincide con el mínimo definido para las cámaras del sistema |
+| `missing_license` | El video debe tener una licencia o un consentimiento registrado | `license_or_consent` no vacío | Sin permiso documentado el video no puede usarse para entrenar ni publicarse; es la última regla para no alterar las prioridades anteriores |
 
 Casos que no excluyen el video:
 
