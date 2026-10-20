@@ -35,7 +35,7 @@ def _mark_duplicates(records: list[VideoRecord]) -> int:
 
 def build_manifest(
     root: Path, source: str, name_regex: str, probe: VideoProbe = probe_video,
-    environment: str = "",
+    environment: str = "", license_or_consent: str = "",
 ) -> tuple[list[dict], dict]:
     """Register every video under ``root``.
 
@@ -49,6 +49,8 @@ def build_manifest(
         name_regex: Regex passed to ``parse_name``.
         probe: Video probe; inject a fake in tests.
         environment: Value for the ``environment`` column (may be blank).
+        license_or_consent: Value for the ``license_or_consent`` column; blank
+            rows are excluded with ``missing_license``.
 
     Returns:
         ``(rows, stats)``: rows as dicts in ``COLUMNS`` order sorted by
@@ -77,6 +79,7 @@ def build_manifest(
             sha256=sha256_file(path),
             **parts,
             source=source,
+            license_or_consent=license_or_consent,
             environment=environment,
             has_label_json="true" if has_label_json(path) else "false",
         )

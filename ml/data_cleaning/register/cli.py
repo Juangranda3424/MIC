@@ -10,7 +10,9 @@ A ``label.json`` next to the video only sets ``has_label_json``; datasets
 without it work too. Each row also carries the ffprobe fields and a
 video-level ``status`` (accepted / pending_label / excluded) with an
 ``exclusion_reason`` code (see ``evaluate_row``). ``--environment``
-(e.g. interior) is applied to every row of the run; it stays blank when omitted.
+(e.g. interior) and ``--license`` (dataset license or consent reference) are
+applied to every row of the run; they stay blank when omitted, and a blank
+license excludes the row with ``missing_license``.
 
 The input root is strictly read-only; the output must live outside of it.
 
@@ -18,7 +20,8 @@ Usage:
     python -m ml.data_cleaning.register \\
         --input /path/to/videos \\
         --output ml/datasets/interim/manifest.csv \\
-        --source public
+        --source public \\
+        --license "CC BY-NC 3.0"
 """
 
 from __future__ import annotations
@@ -51,6 +54,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--source", default="public")
     parser.add_argument("--environment", default="",
                         help="Recording environment applied to every row (e.g. interior).")
+    parser.add_argument("--license", default="",
+                        help="License or consent reference applied to every row (e.g. 'CC BY-NC 3.0').")
     parser.add_argument("--name-regex", default=DEFAULT_NAME_REGEX,
                         help="Regex with groups camera, location, subject.")
     parser.add_argument("--strict", action="store_true",
@@ -79,7 +84,8 @@ def main(argv: list[str] | None = None, probe: VideoProbe = probe_video) -> int:
         print("ERROR: output must not be inside the input root.", file=sys.stderr)
         return 2
     rows, stats = build_manifest(
-        root, args.source, args.name_regex, probe=probe, environment=args.environment
+        root, args.source, args.name_regex, probe=probe, environment=args.environment,
+        license_or_consent=args.license,
     )
     write_manifest(rows, output)
     print_summary(rows, stats)

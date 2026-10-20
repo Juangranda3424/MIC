@@ -50,7 +50,8 @@ def evaluate_row(row: Mapping) -> tuple[str, str]:
     """Apply the acceptance rules to one manifest row; the first failing rule wins.
 
     Rules, in order: unreadable, duplicate, unknown_category, missing_metadata,
-    low_resolution, low_fps.
+    low_resolution, low_fps, missing_license. ``missing_license`` is last so
+    the earlier priorities stay unchanged.
 
     Args:
         row: Manifest row; ``category`` holds the unified category and probe
@@ -78,6 +79,8 @@ def evaluate_row(row: Mapping) -> tuple[str, str]:
         return STATUS_EXCLUDED, "low_resolution"
     if fps is None or fps < MIN_FPS:
         return STATUS_EXCLUDED, "low_fps"
+    if not row.get("license_or_consent"):
+        return STATUS_EXCLUDED, "missing_license"
     if category in LABELED_CATEGORIES and row.get("has_label_json") != "true":
         return STATUS_PENDING_LABEL, ""
     return STATUS_ACCEPTED, ""

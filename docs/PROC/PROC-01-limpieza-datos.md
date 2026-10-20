@@ -113,6 +113,7 @@ Antes de extraer frames se registra una fila por video en el `manifest.csv` (eta
 | `location_id` | Lugar o escena física (P1..P5) | Clave del split: una misma escena no puede estar en train y en test (evita fuga de datos) |
 | `subject_id` | Persona que aparece (V1..V4) | Revisar el desbalance entre personas (V1 tiene 262 videos, V3 y V4 solo 25) |
 | `source` | Origen del video (dataset público o grabación propia) | Mantener la trazabilidad de la procedencia |
+| `license_or_consent` | Licencia del dataset público (por ejemplo `CC BY-NC 3.0`) o referencia al consentimiento de la grabación propia | Usar solo videos con permiso documentado; se asigna por ejecución con `--license` |
 | `environment` | Condición de captura (iluminación y clima) | Verificar variedad de condiciones, clave para que el modelo generalice |
 | `has_label_json` | Indica si el video trae etiquetas COCO (`label.json`) | Separar videos ya etiquetados de los que solo traen video |
 | `duplicate_of` | `video_id` del video idéntico, si existe | Excluir duplicados sin borrar el original |
@@ -139,6 +140,7 @@ Un video se acepta cuando cumple todos los criterios. Si incumple uno, se excluy
 | `missing_metadata` | Cámara, lugar y persona deben estar identificados | `camera_id`, `location_id` y `subject_id` no vacíos | Sin lugar ni persona no se puede asignar el video a un split sin fuga |
 | `low_resolution` | La resolución debe ser de al menos 640×480 | Ancho y alto de ffprobe | Es la resolución mínima del dataset UCLM (cámara C1); por debajo, el arma ocupa muy pocos píxeles |
 | `low_fps` | La tasa de captura debe ser de al menos 15 fps | fps de ffprobe | Coincide con el mínimo definido para las cámaras del sistema |
+| `missing_license` | El video debe tener una licencia o un consentimiento registrado | `license_or_consent` no vacío | Sin permiso documentado el video no puede usarse para entrenar ni publicarse; es la última regla para no alterar las prioridades anteriores |
 
 Casos que no excluyen el video:
 
@@ -147,6 +149,31 @@ Casos que no excluyen el video:
 - El desbalance entre personas o lugares no excluye videos; se corrige en la partición y el balanceo, no en esta etapa.
 
 La etapa `s00_register` aplica estos criterios automáticamente en cada ejecución, incluidas las que registren videos nuevos, y escribe el resultado en las columnas `status` y `exclusion_reason` del manifest.
+
+## Paso 2: Partición y congelamiento del test
+
+La partición en entrenamiento, validación y prueba se decide antes de etiquetar. Si se hiciera después, las decisiones de etiquetado y de limpieza podrían usar información del conjunto de prueba y la métrica final quedaría inflada. Se divide por grupos y no por fotogramas, porque los fotogramas de una misma grabación comparten condiciones de captura y repartirlos entre conjuntos sobrestima la precisión (Folkman et al., 2025). El grupo es el lugar (`location_id`), siguiendo la recomendación de UCLM de probar en ubicaciones no vistas (Ruiz-Santaquiteria et al., 2024).
+
+La etapa `split` asigna cada video aceptado al conjunto de su lugar y escribe `split_assignment.csv`. La asignación se guarda en `ml/data_cleaning/split/config/split_groups.json`, que se versiona en git.
+
+| Conjunto | Lugares | Videos | Porcentaje | arma_de_fuego | sin_objeto |
+|---|---|---|---|---|---|
+| Entrenamiento | P1, P3, P5 | 279 | 70,3 % | 190 | 89 |
+| Validación | P4 | 50 | 12,6 % | 36 | 14 |
+| Prueba | P2 | 68 | 17,1 % | 53 | 15 |
+
+Reglas:
+
+- Un lugar pertenece a un solo conjunto. Los lugares nuevos de las grabaciones propias se asignan completos y de forma explícita en la configuración; si aparece un lugar sin asignar, la etapa se detiene.
+- Cada clase presente en el manifest debe aparecer en los tres conjuntos.
+- Un mismo archivo (mismo `sha256`) no puede estar en dos conjuntos.
+- El conjunto de prueba queda congelado: la configuración guarda el identificador y el hash de sus 68 videos. Cualquier ejecución que produzca un test distinto se detiene. Para cambiarlo hay que descongelarlo de forma explícita, justificar el cambio y volver a congelarlo.
+
+Limitaciones:
+
+- La persona V1 aparece en los cinco lugares, por lo que con UCLM no es posible separar los conjuntos por persona además de por lugar.
+- El conjunto de prueba solo contiene videos de la cámara C1; la cámara C2 solo está en entrenamiento.
+- Los campos `session_date` y `event_windows` (momentos en que el arma es visible) quedan pendientes hasta incorporar las grabaciones propias.
 
 ## Fuentes:
 
