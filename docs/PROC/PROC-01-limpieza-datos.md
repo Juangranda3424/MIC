@@ -55,13 +55,38 @@ Las grabaciones propias y UCLM se combinan para el entrenamiento. UCLM aporta ub
 
 
 
+## Clases del modelo
+
+Todos los datasets se unifican en las mismas cuatro categorías, que corresponden a los tipos de escena definidos para las grabaciones propias. Las armas de fuego se agrupan en una sola clase, sin distinguir entre pistola y arma larga.
+
+| Categoría | Qué incluye | Cómo se representa en YOLO |
+|---|---|---|
+| `arma_de_fuego` | Cualquier arma de fuego: pistola, revólver, fusil, escopeta, subfusil | Clase 0, con caja delimitadora |
+| `cuchillo` | Cuchillos y armas blancas | Clase 1, con caja delimitadora |
+| `objeto_no_peligroso` | Objetos que pueden confundirse con un arma: celular, billetera, palo selfi, detector de metales (Bhatti et al., 2021) | Clase 2, con caja delimitadora |
+| `sin_objeto` | Persona o escena sin ningún objeto de interés | Sin clase: imagen sin etiquetas (negativo) |
+
+`sin_objeto` no es una clase del detector, porque no hay ningún objeto que encerrar en una caja. Estas imágenes se incluyen con un archivo de etiquetas vacío y enseñan al modelo a no generar detecciones cuando no hay un arma.
+
+### Correspondencia con las clases de cada dataset
+
+| Dataset | Clase original | Categoría unificada |
+|---|---|---|
+| UCLM | `Handgun` | `arma_de_fuego` |
+| UCLM | `Machine_Gun` | `arma_de_fuego` |
+| UCLM | `No_Gun` | `sin_objeto` |
+| Mock Attack | `Handgun` | `arma_de_fuego` |
+| Mock Attack | `Short_rifle` | `arma_de_fuego` |
+| Mock Attack | `Knife` | `cuchillo` |
+| Mock Attack | Imagen sin objetos | `sin_objeto` |
+
 ## Nomenclatura de videos
 
-Para las grabaciones propias se usa un nombre corto con identificadores estables: `<clase>_C<cámara>_P<lugar>_V<persona>_T<toma>.mp4`. Ejemplo: `HG_C01_P003_V02_T004.mp4`.
+Para las grabaciones propias se usa un nombre corto con identificadores estables: `<clase>_C<cámara>_P<lugar>_V<persona>_T<toma>.mp4`. Ejemplo: `AF_C01_P003_V02_T004.mp4`.
 
 | Parte | Significado | Formato | Ejemplo |
 |---|---|---|---|
-| `clase` | Qué contiene el video | 2 o 3 letras | `HG` (handgun), `MG` (machine gun), `NEG` (sin arma) |
+| `clase` | Qué contiene el video | 2 o 3 letras | `AF` (arma de fuego), `CU` (cuchillo), `ONP` (objeto no peligroso), `SO` (sin objeto) |
 | `C` | Cámara (dispositivo) | `C` + 2 dígitos | `C01` |
 | `P` | Lugar (escena física) | `P` + 3 dígitos | `P003` |
 | `V` | Persona que aparece | `V` + 2 dígitos | `V02` |
@@ -80,7 +105,8 @@ Antes de extraer frames se registra una fila por video en el `manifest.csv` (eta
 | Dato | Significado | Objetivo |
 |---|---|---|
 | `video_id` | Identificador único del video | Referenciar el video en todas las etapas y reportes |
-| `category` | Clase del video (Handgun, Machine_Gun, No_Gun) | Verificar que cada clase esté presente en train, val y test |
+| `category` | Categoría unificada del video (`arma_de_fuego`, `cuchillo`, `objeto_no_peligroso`, `sin_objeto`) | Verificar que cada clase esté presente en train, val y test |
+| `source_category` | Clase original del dataset o código del nombre (por ejemplo `Handgun` o `AF`) | Mantener la trazabilidad del mapeo a la categoría unificada |
 | `rel_path` | Ruta relativa del archivo dentro del dataset | Localizar el video sin depender de rutas absolutas |
 | `sha256` | Huella digital del contenido del archivo | Detectar videos duplicados y evitar que el mismo contenido caiga en dos splits |
 | `camera_id` | Cámara usada (C1 PTZ IP, C2 celular) | Medir el sesgo por dispositivo y balancear tipos de cámara |
@@ -109,15 +135,15 @@ Un video se acepta cuando cumple todos los criterios. Si incumple uno, se excluy
 |---|---|---|---|
 | `unreadable` | El archivo debe abrirse con ffprobe y tener un flujo de video válido | Resultado de ffprobe en `s00_register` | Un video corrupto no permite extraer fotogramas |
 | `duplicate` | El video no debe ser una copia exacta de otro | `duplicate_of` vacío | Un mismo contenido en dos splits produce fuga de datos |
-| `unknown_category` | La clase debe ser una de las definidas (Handgun, Machine_Gun, No_Gun o su equivalente propio HG, MG, NEG) | `category` | Un video sin clase no se puede etiquetar ni balancear |
+| `unknown_category` | La clase debe corresponder a una de las cuatro categorías unificadas (ver "Clases del modelo") | `category` | Un video sin clase no se puede etiquetar ni balancear |
 | `missing_metadata` | Cámara, lugar y persona deben estar identificados | `camera_id`, `location_id` y `subject_id` no vacíos | Sin lugar ni persona no se puede asignar el video a un split sin fuga |
 | `low_resolution` | La resolución debe ser de al menos 640×480 | Ancho y alto de ffprobe | Es la resolución mínima del dataset UCLM (cámara C1); por debajo, el arma ocupa muy pocos píxeles |
 | `low_fps` | La tasa de captura debe ser de al menos 15 fps | fps de ffprobe | Coincide con el mínimo definido para las cámaras del sistema |
 
 Casos que no excluyen el video:
 
-- Un video con arma (Handgun o Machine_Gun) sin `label.json` no se excluye: se marca como pendiente de etiquetado y no entra al entrenamiento hasta tener sus anotaciones.
-- Un video No_Gun no necesita anotaciones, porque es la clase negativa.
+- Un video de `arma_de_fuego`, `cuchillo` u `objeto_no_peligroso` sin `label.json` no se excluye: se marca como `pending_label` y no entra al entrenamiento hasta tener sus anotaciones.
+- Un video `sin_objeto` no necesita anotaciones, porque es la clase negativa.
 - El desbalance entre personas o lugares no excluye videos; se corrige en la partición y el balanceo, no en esta etapa.
 
 La etapa `s00_register` aplica estos criterios automáticamente en cada ejecución, incluidas las que registren videos nuevos, y escribe el resultado en las columnas `status` y `exclusion_reason` del manifest.
