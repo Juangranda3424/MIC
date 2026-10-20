@@ -41,6 +41,14 @@ class ParseNameTest(unittest.TestCase):
         self.assertEqual(r["subject_id"], "V1")
         self.assertEqual(r["take"], "HB_3")
 
+    def test_own_recording_convention(self):
+        r = s00.parse_name("HG_C01_P003_V02_T004", DEFAULT_RE)
+        self.assertEqual(r["prefix"], "HG")
+        self.assertEqual(r["camera_id"], "C01")
+        self.assertEqual(r["location_id"], "P003")
+        self.assertEqual(r["subject_id"], "V02")
+        self.assertEqual(r["take"], "T004")
+
     def test_no_match_returns_none(self):
         self.assertIsNone(s00.parse_name("random_video", DEFAULT_RE))
 
