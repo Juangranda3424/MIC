@@ -2,9 +2,10 @@
 
 The flag thresholds (blurry, dark, saturated) come from frames judged by
 hand. A sample is drawn per camera in proportion to its frame count, because
-Laplacian variance depends on resolution. Each threshold is the cut point on
-its metric that best separates frames judged with that defect from the rest.
-No I/O.
+Laplacian variance depends on resolution. Only train and val frames are sampled
+by default: the test set must not tune anything. Each threshold is the cut
+point on its metric that best separates frames judged with that defect from
+the rest. No I/O.
 """
 
 from __future__ import annotations
@@ -19,6 +20,10 @@ from .rules import FLAG_BLURRY, FLAG_DARK, FLAG_SATURATED
 
 JUDGMENT_GOOD = "good"
 DEFECTS = (FLAG_BLURRY, FLAG_DARK, FLAG_SATURATED)
+
+# Split names written by the split stage; calibration samples train + val by default.
+KNOWN_SPLITS = ("train", "val", "test")
+DEFAULT_SPLITS = ("train", "val")
 
 # Direction of a flag rule: BELOW flags ``value < threshold``, ABOVE flags ``value > threshold``.
 BELOW = "below"
@@ -57,6 +62,30 @@ def allocate(counts: dict[str, int], size: int) -> dict[str, int]:
     for key in by_remainder[:leftover]:
         result[key] += 1
     return result
+
+
+def parse_splits(text: str) -> tuple[str, ...]:
+    """Parse a comma list of split names (trimmed, lowercased, duplicates dropped).
+
+    Raises:
+        ExtractError: The list is empty or names an unknown split.
+    """
+    splits = []
+    for part in text.split(","):
+        name = part.strip().lower()
+        if name and name not in splits:
+            splits.append(name)
+    unknown = [name for name in splits if name not in KNOWN_SPLITS]
+    if not splits or unknown:
+        raise ExtractError(f"invalid splits {text!r}: use a comma list of "
+                           f"{', '.join(KNOWN_SPLITS)}"
+                           + (f" (unknown: {', '.join(unknown)})" if unknown else ""))
+    return tuple(splits)
+
+
+def filter_splits(rows: list[dict], splits: tuple[str, ...]) -> list[dict]:
+    """Return the rows whose ``split`` is in ``splits``, keeping their order."""
+    return [row for row in rows if row["split"] in splits]
 
 
 def stratified_sample(rows: list[dict], size: int, seed: int,
@@ -101,6 +130,35 @@ def parse_judgment(text: str) -> frozenset[str]:
         raise ExtractError(f"invalid judgment {text!r}: use '{JUDGMENT_GOOD}' or "
                            f"{'/'.join(DEFECTS)} joined with ';'")
     return frozenset(parts)
+
+
+def normalize_judgment(text: str) -> str:
+    """Return the canonical cell for ``text``: ``""`` (blank), ``good``, or defects
+    in ``DEFECTS`` order joined with ``;``.
+
+    Raises:
+        ExtractError: Non-blank text that ``parse_judgment`` rejects.
+    """
+    if not text.strip():
+        return ""
+    defects = parse_judgment(text)
+    return ";".join(d for d in DEFECTS if d in defects) or JUDGMENT_GOOD
+
+
+def apply_judgment(rows: list[dict], frame_id: str, text: str) -> tuple[list[dict], str]:
+    """Return a copy of ``rows`` with ``frame_id``'s judgment set, plus the stored value.
+
+    A blank ``text`` clears the judgment. Input rows are not mutated.
+
+    Raises:
+        ExtractError: ``frame_id`` is not in ``rows`` or ``text`` is invalid.
+    """
+    value = normalize_judgment(text)
+    if not any(row["frame_id"] == frame_id for row in rows):
+        raise ExtractError(f"frame {frame_id!r} is not in the calibration sample")
+    updated = [{**row, "judgment": value} if row["frame_id"] == frame_id else row
+               for row in rows]
+    return updated, value
 
 
 def fit_threshold(values: list[float], positives: list[bool], direction: str) -> ThresholdFit:

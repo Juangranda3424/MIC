@@ -1,16 +1,14 @@
-"""Adapter: calibration sample CSV/HTML and the flags block of extract_config.json."""
+"""Adapter: calibration sample CSV and the flags block of extract_config.json."""
 
 from __future__ import annotations
 
 import csv
-import html
 import json
 import os
+import tempfile
 from pathlib import Path
-from urllib.parse import quote
 
 from ..domain.config import ExtractConfig
-from .csv_io import write_index
 
 
 def has_judgments(path: Path) -> bool:
@@ -21,40 +19,40 @@ def has_judgments(path: Path) -> bool:
         return any((row.get("judgment") or "").strip() for row in csv.DictReader(fh))
 
 
-def write_sample(rows: list[dict], path: Path, columns: list[str]) -> None:
-    """Write the sample CSV (parents created)."""
-    write_index(rows, path, columns)
+def read_sample(path: Path) -> tuple[list[str], list[dict]]:
+    """Return the sample CSV header and rows (every column kept, file order).
+
+    Raises:
+        OSError: The file cannot be read.
+        ValueError: ``frame_id``, ``rel_path`` or ``judgment`` is missing.
+    """
+    with path.open(newline="", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh)
+        columns = list(reader.fieldnames or [])
+        missing = [col for col in ("frame_id", "rel_path", "judgment") if col not in columns]
+        if missing:
+            raise ValueError(f"calibration sample is missing columns: {', '.join(missing)}")
+        return columns, list(reader)
 
 
-def write_sample_html(rows: list[dict], path: Path, frames_dir: Path) -> None:
-    """Write a self-contained image grid labelled only with ``frame_id``.
+def save_sample(rows: list[dict], path: Path, columns: list[str]) -> None:
+    """Write the sample CSV atomically: a temp file in the same dir, then ``os.replace``.
 
-    Metrics are left out on purpose so judging is not biased. Image sources
-    are relative to the HTML file, so the page opens straight from disk.
+    A crash mid-write leaves the previous file intact, never a half-written one.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    cards = []
-    for row in rows:
-        src = _image_src(frames_dir / row["rel_path"], path.parent)
-        label = html.escape(row["frame_id"])
-        cards.append(f'<figure><a href="{src}" target="_blank"><img src="{src}" loading="lazy" '
-                     f'alt="{label}"></a><figcaption>{label}</figcaption></figure>')
-    page = (
-        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
-        "<title>Calibration sample</title><style>"
-        "body{font-family:sans-serif;margin:16px;background:#fafafa}"
-        ".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}"
-        "figure{margin:0;background:#fff;border:1px solid #ddd;padding:6px}"
-        "img{width:100%;height:auto;display:block}"
-        "figcaption{font-family:monospace;font-size:13px;padding-top:4px;user-select:all}"
-        "</style></head><body>\n"
-        f"<h1>Calibration sample ({len(rows)} frames)</h1>\n"
-        "<p>Write one judgment per frame_id in the <code>judgment</code> column of "
-        "calibration_sample.csv: <code>good</code>, or <code>blurry</code>, <code>dark</code>, "
-        "<code>saturated</code> joined with <code>;</code>. Click an image to open it full "
-        "size.</p>\n<div class=\"grid\">\n" + "\n".join(cards) + "\n</div>\n</body></html>\n"
-    )
-    path.write_text(page, encoding="utf-8")
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", newline="", encoding="utf-8") as fh:
+            writer = csv.DictWriter(fh, fieldnames=columns, lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+        # mkstemp creates 0600 files: keep the previous mode, or a plain 0644.
+        os.chmod(tmp, path.stat().st_mode & 0o777 if path.exists() else 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def save_flags(config_path: Path, flags: dict) -> ExtractConfig:
@@ -71,12 +69,3 @@ def save_flags(config_path: Path, flags: dict) -> ExtractConfig:
     config = ExtractConfig.from_dict(data)
     config_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     return config
-
-
-def _image_src(image: Path, html_dir: Path) -> str:
-    """Return a URL for ``image`` relative to ``html_dir`` (file:// URI across drives)."""
-    try:
-        rel = os.path.relpath(image.resolve(), html_dir.resolve())
-    except ValueError:  # different drives on Windows
-        return image.resolve().as_uri()
-    return quote(Path(rel).as_posix())

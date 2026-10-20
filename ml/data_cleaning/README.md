@@ -96,18 +96,18 @@ Rule: flag, don't delete. The model must stay robust to blur and low light, and 
 Exit codes: 0 ok; 1 a video failed or a config rule broke; 2 unreadable or invalid inputs, or unsafe output paths (outputs inside `--input`, non-empty frames dir without `--overwrite`).
 
 Calibration of the flag thresholds (`python -m ml.data_cleaning.extract.calibrate`):
-1. `sample [--size 100] [--seed 42]`: draws kept frames from `frames_index.csv`, stratified by `camera_id` in proportion to its frame count. Writes `ml/datasets/interim/calibration/calibration_sample.csv` (`frame_id, video_id, split, camera_id, rel_path, sharpness, luma_mean, saturated_pct, judgment`) and `calibration_sample.html` (images labelled with `frame_id` only; metrics are hidden so judging is not biased). A sample that already holds a judgment is not replaced without `--overwrite` (exit 2).
-2. Open the HTML and fill the `judgment` column of the CSV: `good`, or one or more of `blurry`, `dark`, `saturated` joined with `;` (case-insensitive).
+1. `sample [--size 100] [--seed 42] [--splits train,val]`: draws kept frames from `frames_index.csv`, only from train and val by default (the test set must not tune anything; an unknown split name exits 2), stratified by `camera_id` in proportion to its frame count. Writes `ml/datasets/interim/calibration/calibration_sample.csv` (`frame_id, video_id, split, camera_id, rel_path, sharpness, luma_mean, saturated_pct, judgment`) with an empty `judgment` column. A sample that already holds a judgment is not replaced without `--overwrite` (exit 2).
+2. `review [--port 8765] [--no-browser]`: starts a local server and opens the review page in the browser. The server only listens on `127.0.0.1`. One frame at a time, labelled with `frame_id` only (metrics are hidden so judging is not biased). Keys: `1` good (exclusive, jumps to the next frame), `2` blurry, `3` dark, `4` saturated (defects toggle and combine), `0` clear, `←`/`→` navigate, `N` next unjudged. Each change is saved to the CSV right away (atomic write; other columns and row order untouched) as `good`, or `blurry`, `dark`, `saturated` joined with `;`. Ctrl+C stops it; re-run to resume.
 3. `fit`: per flag, proposes the cut point on its metric that maximizes balanced accuracy between frames judged with that defect and the rest (ties: the cut that flags fewer frames). Prints threshold, positives, TP/FP/FN, balanced accuracy and per-camera metric ranges. A defect nobody judged gets `null`. Empty or unknown judgments: exit 1 listing the frame_ids.
 4. `fit --write`: stores the thresholds in the `flags` block of the config (other values untouched). Commit the config.
 5. Re-run extract with `--overwrite` so the index carries the flags.
 
 | Path | Layer / responsibility |
 |---|---|
-| `domain/` | Pure rules: `metrics.py` (`FrameMetrics`, `compute_metrics`), `rules.py` (keep/discard and flags), `config.py` (`ExtractConfig`, validation), `sampling.py` (frame step), `calibration.py` (stratified sample, judgment parsing, threshold fit), `errors.py`. No I/O. |
+| `domain/` | Pure rules: `metrics.py` (`FrameMetrics`, `compute_metrics`), `rules.py` (keep/discard and flags), `config.py` (`ExtractConfig`, validation), `sampling.py` (frame step), `calibration.py` (split filter, stratified sample, judgment parsing/update, threshold fit), `errors.py`. No I/O. |
 | `ports.py` | `FrameExtractor` / `FrameLoader` contracts. |
-| `adapters/` | I/O: `ffmpeg_extractor.py`, `image_loader.py` (Pillow), `csv_io.py`, `json_config.py`, `calibration_io.py` (sample CSV/HTML, flags write). |
-| `application/` | Use cases: `extract_frames.py` (plan → extract → classify → index rows, summary), `calibrate.py` (build sample, fit flags, report lines). |
+| `adapters/` | I/O: `ffmpeg_extractor.py`, `image_loader.py` (Pillow), `csv_io.py`, `json_config.py`, `calibration_io.py` (sample CSV atomic save, flags write), `review_server.py` + `review_page.html` (local review page). |
+| `application/` | Use cases: `extract_frames.py` (plan → extract → classify → index rows, summary), `calibrate.py` (build sample, set judgment, fit flags, report lines). |
 | `cli.py`, `__main__.py`, `calibrate/` | Argument parsing and exit codes only. |
 
 Tests mirror the layers under `tests/extract/`.

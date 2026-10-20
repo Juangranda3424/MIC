@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calibration review</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --border: #d9d9d4;
+    --accent: #2f6fdf; --good: #2e8b57; --defect: #c0612b; --error: #c62828; --chip: #ebebe6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615; --panel: #212120; --text: #ececea; --muted: #a2a29c; --border: #3a3a37;
+      --accent: #78a6ff; --good: #5cc48a; --defect: #f0935a; --error: #ff6b6b; --chip: #2c2c2a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline;
+           padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--panel); }
+  h1 { font-size: 17px; margin: 0; }
+  #progress { font-variant-numeric: tabular-nums; }
+  #status { margin-left: auto; font-size: 13px; color: var(--muted); min-height: 1.4em; }
+  #status.ok { color: var(--good); }
+  #status.err { color: var(--error); }
+  main { max-width: 1200px; margin: 0 auto; padding: 16px; }
+  .viewer { background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+            padding: 12px; }
+  .image-box { display: flex; justify-content: center; align-items: center; background: #000;
+               border-radius: 4px; min-height: 240px; }
+  #image { max-width: 100%; max-height: 68vh; display: block; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 10px 0; }
+  #frame-id { font-family: ui-monospace, monospace; user-select: all; }
+  #current { font-weight: 600; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; }
+  button { font: inherit; padding: 8px 14px; border-radius: 6px; cursor: pointer;
+           border: 1px solid var(--border); background: var(--chip); color: var(--text); }
+  button:hover { border-color: var(--accent); }
+  button.on.good { background: var(--good); border-color: var(--good); color: #fff; }
+  button.on.defect { background: var(--defect); border-color: var(--defect); color: #fff; }
+  kbd { font-size: 11px; opacity: .75; margin-left: 4px; }
+  .spacer { flex: 1; }
+  .help { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+  #strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 4px;
+           margin-top: 16px; }
+  #strip button { padding: 4px 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+  #strip button.judged-good { background: var(--good); color: #fff; border-color: var(--good); }
+  #strip button.judged-defect { background: var(--defect); color: #fff; border-color: var(--defect); }
+  #strip button.current { outline: 2px solid var(--accent); outline-offset: 1px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Calibration review</h1>
+  <span id="progress">loading…</span>
+  <span id="status" role="status" aria-live="polite"></span>
+</header>
+<main>
+  <section class="viewer">
+    <div class="image-box"><img id="image" alt=""></div>
+    <div class="meta">
+      <span id="position"></span>
+      <span id="frame-id"></span>
+      <span>judgment: <span id="current"></span></span>
+    </div>
+    <div class="controls">
+      <button data-label="good" class="good">Good<kbd>1</kbd></button>
+      <button data-label="blurry" class="defect">Blurry<kbd>2</kbd></button>
+      <button data-label="dark" class="defect">Dark<kbd>3</kbd></button>
+      <button data-label="saturated" class="defect">Saturated<kbd>4</kbd></button>
+      <button id="clear">Clear<kbd>0</kbd></button>
+      <span class="spacer"></span>
+      <button id="prev">← Prev</button>
+      <button id="next">Next →</button>
+      <button id="next-unjudged">Next unjudged<kbd>N</kbd></button>
+    </div>
+    <p class="help">Good is exclusive and jumps to the next frame. Defects toggle and can be
+      combined. Every change is saved to calibration_sample.csv right away.</p>
+  </section>
+  <nav id="strip" aria-label="Frames"></nav>
+</main>
+<script>
+"use strict";
+const DEFECTS = ["blurry", "dark", "saturated"];
+const KEYS = { "1": "good", "2": "blurry", "3": "dark", "4": "saturated" };
+let frames = [];
+let index = 0;
+let queue = Promise.resolve();  // saves run one after another, in click order
+
+const $ = (id) => document.getElementById(id);
+
+function parts(judgment) {
+  return judgment ? judgment.split(";").filter(Boolean) : [];
+}
+
+function setStatus(text, kind) {
+  const el = $("status");
+  el.textContent = text;
+  el.className = kind || "";
+}
+
+function render() {
+  const frame = frames[index];
+  if (!frame) return;
+  const judged = frames.filter((f) => f.judgment).length;
+  $("progress").textContent = `${judged} / ${frames.length} judged`;
+  $("position").textContent = `#${index + 1}`;
+  $("frame-id").textContent = frame.frame_id;
+  $("current").textContent = frame.judgment || "—";
+  const img = $("image");
+  const src = "/frames/" + encodeURIComponent(frame.frame_id);
+  if (img.getAttribute("src") !== src) { img.src = src; img.alt = frame.frame_id; }
+  const active = parts(frame.judgment);
+  document.querySelectorAll(".controls button[data-label]").forEach((btn) => {
+    btn.classList.toggle("on", active.includes(btn.dataset.label));
+  });
+  document.querySelectorAll("#strip button").forEach((btn, i) => {
+    const j = frames[i].judgment;
+    btn.className = j === "good" ? "judged-good" : j ? "judged-defect" : "";
+    btn.classList.toggle("current", i === index);
+    btn.title = `${frames[i].frame_id}: ${j || "unjudged"}`;
+  });
+  // Preload the next image so moving forward feels instant.
+  if (frames[index + 1]) new Image().src = "/frames/" + encodeURIComponent(frames[index + 1].frame_id);
+}
+
+function go(i) {
+  index = Math.max(0, Math.min(frames.length - 1, i));
+  render();
+}
+
+function nextUnjudged() {
+  for (let step = 1; step <= frames.length; step++) {
+    const i = (index + step) % frames.length;
+    if (!frames[i].judgment) return go(i);
+  }
+  setStatus("All frames are judged.", "ok");
+}
+
+function save(frame, judgment) {
+  // Optimistic update so quick toggles build on each other; the server value wins.
+  frame.judgment = judgment;
+  render();
+  queue = queue.then(async () => {
+    setStatus(`Saving ${frame.frame_id}…`);
+    try {
+      const resp = await fetch("/api/judgment", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ frame_id: frame.frame_id, judgment }),
+      });
+      const body = await resp.json();
+      if (!resp.ok) throw new Error(body.error || resp.statusText);
+      frame.judgment = body.judgment;
+      setStatus(`Saved ${frame.frame_id}: ${body.judgment || "cleared"}`, "ok");
+    } catch (err) {
+      setStatus(`Not saved (${frame.frame_id}): ${err.message}`, "err");
+      await resync();
+    }
+    render();
+  });
+  return queue;
+}
+
+async function resync() {
+  // After a failed save, show what the CSV really holds.
+  try {
+    const resp = await fetch("/api/frames");
+    if (!resp.ok) return;
+    const saved = new Map((await resp.json()).map((f) => [f.frame_id, f.judgment]));
+    frames.forEach((f) => { if (saved.has(f.frame_id)) f.judgment = saved.get(f.frame_id); });
+  } catch (_) { /* server gone: keep the error message */ }
+}
+
+function choose(label) {
+  const frame = frames[index];
+  if (label === "good") {
+    save(frame, "good");
+    go(index + 1);  // Good is final for this frame: move on
+    return;
+  }
+  const current = parts(frame.judgment).filter((p) => p !== "good");
+  const next = current.includes(label) ? current.filter((p) => p !== label) : [...current, label];
+  save(frame, DEFECTS.filter((d) => next.includes(d)).join(";"));
+}
+
+document.querySelectorAll(".controls button[data-label]").forEach((btn) => {
+  btn.addEventListener("click", () => choose(btn.dataset.label));
+});
+$("clear").addEventListener("click", () => save(frames[index], ""));
+$("prev").addEventListener("click", () => go(index - 1));
+$("next").addEventListener("click", () => go(index + 1));
+$("next-unjudged").addEventListener("click", nextUnjudged);
+
+document.addEventListener("keydown", (event) => {
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  if (KEYS[event.key]) choose(KEYS[event.key]);
+  else if (event.key === "0") save(frames[index], "");
+  else if (event.key === "ArrowLeft") go(index - 1);
+  else if (event.key === "ArrowRight") go(index + 1);
+  else if (event.key === "n" || event.key === "N") nextUnjudged();
+  else return;
+  event.preventDefault();
+});
+
+async function load() {
+  try {
+    const resp = await fetch("/api/frames");
+    if (!resp.ok) throw new Error(resp.statusText);
+    frames = await resp.json();
+  } catch (err) {
+    setStatus(`Could not load frames: ${err.message}`, "err");
+    return;
+  }
+  if (!frames.length) { $("progress").textContent = "the sample is empty"; return; }
+  const strip = $("strip");
+  frames.forEach((_, i) => {
+    const btn = document.createElement("button");
+    btn.textContent = i + 1;
+    btn.addEventListener("click", () => go(i));
+    strip.appendChild(btn);
+  });
+  const first = frames.findIndex((f) => !f.judgment);
+  go(first === -1 ? 0 : first);
+}
+
+load();
+</script>
+</body>
+</html>

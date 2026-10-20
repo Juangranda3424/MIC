@@ -6,10 +6,12 @@ import unittest
 from collections import Counter
 
 from ml.data_cleaning.extract.application.calibrate import (
-    SAMPLE_COLUMNS, build_sample, fit_flags, fit_lines, flag_thresholds,
+    SAMPLE_COLUMNS, build_sample, fit_flags, fit_lines, flag_thresholds, review_frames,
+    set_judgment,
 )
 from ml.data_cleaning.extract.domain.calibration import (
-    ABOVE, BELOW, allocate, fit_threshold, metric_ranges, parse_judgment, stratified_sample,
+    ABOVE, BELOW, DEFAULT_SPLITS, allocate, apply_judgment, filter_splits, fit_threshold,
+    metric_ranges, normalize_judgment, parse_judgment, parse_splits, stratified_sample,
 )
 from ml.data_cleaning.extract.domain.errors import ExtractError
 
@@ -83,6 +85,41 @@ class BuildSampleTest(unittest.TestCase):
         self.assertEqual(list(sample[0]), SAMPLE_COLUMNS)
         self.assertTrue(all(r["judgment"] == "" for r in sample))
 
+    def test_default_excludes_test_split(self):
+        rows = index_rows(10, 10) + [index_row(f"t_C1_f{i:05d}", "C1", split="test")
+                                     for i in range(50)]
+        sample = build_sample(rows, 20, seed=42)
+        self.assertEqual(Counter(r["split"] for r in sample), {"train": 20})
+
+    def test_custom_splits_keep_camera_stratification(self):
+        rows = ([index_row(f"a_C1_f{i:05d}", "C1", split="val") for i in range(30)]
+                + [index_row(f"b_C2_f{i:05d}", "C2", split="val") for i in range(10)]
+                + index_rows(40, 40))
+        sample = build_sample(rows, 8, seed=1, splits=("val",))
+        self.assertEqual(Counter(r["split"] for r in sample), {"val": 8})
+        self.assertEqual(Counter(r["camera_id"] for r in sample), {"C1": 6, "C2": 2})
+
+
+class SplitFilterTest(unittest.TestCase):
+    def test_default_is_train_and_val(self):
+        self.assertEqual(DEFAULT_SPLITS, ("train", "val"))
+        self.assertEqual(parse_splits("train,val"), ("train", "val"))
+
+    def test_parse_trims_dedups_and_lowercases(self):
+        self.assertEqual(parse_splits(" Val , train,val "), ("val", "train"))
+
+    def test_unknown_or_empty_split_raises(self):
+        for text in ("train,holdout", "", " , "):
+            with self.subTest(text=text), self.assertRaises(ExtractError) as ctx:
+                parse_splits(text)
+            self.assertIn("train", str(ctx.exception))
+
+    def test_filter_keeps_only_listed_splits(self):
+        rows = [index_row("a_f1", "C1", split="train"), index_row("b_f1", "C1", split="test"),
+                index_row("c_f1", "C2", split="val")]
+        kept = filter_splits(rows, ("train", "val"))
+        self.assertEqual([r["frame_id"] for r in kept], ["a_f1", "c_f1"])
+
 
 class ParseJudgmentTest(unittest.TestCase):
     def test_valid_values(self):
@@ -95,6 +132,47 @@ class ParseJudgmentTest(unittest.TestCase):
         for text in ("", "   ", "noisy", "good;blurry", "blurry;foo", ";"):
             with self.subTest(text=text), self.assertRaises(ExtractError):
                 parse_judgment(text)
+
+
+class JudgmentUpdateTest(unittest.TestCase):
+    def rows(self):
+        return [judged("f1", ""), judged("f2", "good"), judged("f3", "")]
+
+    def test_normalize_canonical_order(self):
+        self.assertEqual(normalize_judgment(" GOOD "), "good")
+        self.assertEqual(normalize_judgment("saturated; Blurry"), "blurry;saturated")
+        self.assertEqual(normalize_judgment("  "), "")
+
+    def test_apply_sets_value_without_touching_other_rows(self):
+        rows = self.rows()
+        updated, value = apply_judgment(rows, "f3", "dark;blurry")
+        self.assertEqual(value, "blurry;dark")
+        self.assertEqual([r["judgment"] for r in updated], ["", "good", "blurry;dark"])
+        self.assertEqual(rows[2]["judgment"], "")  # input rows are not mutated
+        self.assertEqual(updated[2]["sharpness"], rows[2]["sharpness"])
+
+    def test_apply_empty_clears(self):
+        updated, value = apply_judgment(self.rows(), "f2", "")
+        self.assertEqual(value, "")
+        self.assertEqual(updated[1]["judgment"], "")
+
+    def test_apply_invalid_or_unknown_frame_raises(self):
+        with self.assertRaises(ExtractError):
+            apply_judgment(self.rows(), "f1", "good;dark")
+        with self.assertRaises(ExtractError):
+            apply_judgment(self.rows(), "nope", "good")
+
+    def test_application_helpers(self):
+        rows = self.rows()
+        updated, value = set_judgment(rows, "f1", "Saturated")
+        self.assertEqual(value, "saturated")
+        self.assertEqual(review_frames(updated), [
+            {"frame_id": "f1", "judgment": "saturated"},
+            {"frame_id": "f2", "judgment": "good"},
+            {"frame_id": "f3", "judgment": ""},
+        ])
+        with self.assertRaises(ExtractError):
+            set_judgment(rows, "f1", 3)  # non-string payload
 
 
 class FitThresholdTest(unittest.TestCase):

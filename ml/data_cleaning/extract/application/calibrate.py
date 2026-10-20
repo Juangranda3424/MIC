@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..domain.calibration import (
-    ABOVE, BELOW, DEFECTS, ThresholdFit, fit_threshold, metric_ranges, parse_judgment,
-    stratified_sample,
+    ABOVE, BELOW, DEFAULT_SPLITS, DEFECTS, ThresholdFit, apply_judgment, filter_splits,
+    fit_threshold, metric_ranges, parse_judgment, stratified_sample,
 )
 from ..domain.errors import ExtractError
 from ..domain.rules import FLAG_BLURRY, FLAG_DARK, FLAG_SATURATED, KEPT
@@ -34,15 +34,36 @@ class FitReport:
     frames: int
 
 
-def build_sample(index_rows: list[dict], size: int, seed: int) -> list[dict]:
-    """Return ``size`` kept frames stratified by camera, with an empty ``judgment``.
+def build_sample(index_rows: list[dict], size: int, seed: int,
+                 splits: tuple[str, ...] = DEFAULT_SPLITS) -> list[dict]:
+    """Return ``size`` kept frames from ``splits``, stratified by camera, with an empty
+    ``judgment``.
 
     Raises:
-        ExtractError: ``size`` is out of range for the kept frames.
+        ExtractError: ``size`` is out of range for the eligible frames.
     """
-    kept = [row for row in index_rows if row["status"] == KEPT]
+    kept = [row for row in filter_splits(index_rows, splits) if row["status"] == KEPT]
     sample = stratified_sample(kept, size, seed)
     return [{**{col: row[col] for col in SAMPLE_COLUMNS[:-1]}, "judgment": ""} for row in sample]
+
+
+def review_frames(sample_rows: list[dict]) -> list[dict]:
+    """Return ``{frame_id, judgment}`` per row in sample order (metrics left out on purpose
+    so judging is not biased)."""
+    return [{"frame_id": row["frame_id"], "judgment": row["judgment"] or ""}
+            for row in sample_rows]
+
+
+def set_judgment(sample_rows: list[dict], frame_id: object,
+                 judgment: object) -> tuple[list[dict], str]:
+    """Validate a judgment sent by the review page and apply it to a copy of the rows.
+
+    Raises:
+        ExtractError: Non-string fields, unknown frame or invalid judgment.
+    """
+    if not isinstance(frame_id, str) or not isinstance(judgment, str):
+        raise ExtractError("frame_id and judgment must be strings")
+    return apply_judgment(sample_rows, frame_id, judgment)
 
 
 def fit_flags(sample_rows: list[dict]) -> FitReport:

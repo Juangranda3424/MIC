@@ -37,7 +37,6 @@ class CalibrateCliTest(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.base = Path(self._tmp.name)
         self.index = self.base / "frames_index.csv"
-        self.frames_dir = self.base / "frames"
         self.out_dir = self.base / "calibration"
         self.sample_csv = self.out_dir / "calibration_sample.csv"
         self.config = self.base / "extract_config.json"
@@ -49,7 +48,8 @@ class CalibrateCliTest(unittest.TestCase):
         self.config.write_text(json.dumps(self.config_data))
         rows = ([index_row(f"a_C1_f{i:05d}", "C1") for i in range(30)]
                 + [index_row(f"b_C2_f{i:05d}", "C2") for i in range(10)]
-                + [index_row(f"d_C1_f{i:05d}", "C1", status="discarded") for i in range(10)])
+                + [index_row(f"d_C1_f{i:05d}", "C1", status="discarded") for i in range(10)]
+                + [index_row(f"t_C2_f{i:05d}", "C2", split="test") for i in range(30)])
         write_csv(self.index, INDEX_COLUMNS, rows)
 
     def run_main(self, *argv) -> int:
@@ -58,9 +58,8 @@ class CalibrateCliTest(unittest.TestCase):
             return main(list(argv))
 
     def sample(self, *extra) -> int:
-        return self.run_main("sample", "--index", str(self.index), "--frames-dir",
-                             str(self.frames_dir), "--out-dir", str(self.out_dir), "--size", "8",
-                             *extra)
+        return self.run_main("sample", "--index", str(self.index), "--out-dir",
+                             str(self.out_dir), "--size", "8", *extra)
 
     def fit(self, *extra) -> int:
         return self.run_main("fit", "--sample", str(self.sample_csv), "--config",
@@ -68,17 +67,41 @@ class CalibrateCliTest(unittest.TestCase):
 
     # --- sample -------------------------------------------------------------
 
-    def test_sample_writes_csv_and_html(self):
+    def test_sample_writes_csv_only_from_train_and_val(self):
         self.assertEqual(self.sample(), 0)
         rows = read_csv(self.sample_csv)
         self.assertEqual(list(rows[0]), SAMPLE_COLUMNS)
         self.assertEqual(Counter(r["camera_id"] for r in rows), {"C1": 6, "C2": 2})
-        self.assertFalse(any(r["frame_id"].startswith("d_") for r in rows))
-        html = (self.out_dir / "calibration_sample.html").read_text()
-        self.assertIn(rows[0]["frame_id"], html)
-        self.assertIn("../frames/" + rows[0]["rel_path"], html)
-        self.assertNotIn(rows[0]["sharpness"], html)  # metrics hidden to avoid bias
-        self.assertIn("C1: 6", self.stdout.getvalue())
+        self.assertFalse(any(r["frame_id"].startswith(("d_", "t_")) for r in rows))
+        self.assertFalse((self.out_dir / "calibration_sample.html").exists())
+        out = self.stdout.getvalue()
+        self.assertIn("C1: 6", out)
+        self.assertIn("train,val", out)
+
+    def test_sample_custom_splits(self):
+        self.assertEqual(self.sample("--splits", "test"), 0)
+        rows = read_csv(self.sample_csv)
+        self.assertTrue(all(r["split"] == "test" for r in rows))
+        self.assertIn("splits test", self.stdout.getvalue())
+
+    def test_sample_unknown_split_exit_2(self):
+        self.assertEqual(self.sample("--splits", "train,holdout"), 2)
+        self.assertIn("holdout", self.stderr.getvalue())
+        self.assertFalse(self.sample_csv.exists())
+
+    def test_overwriting_sample_removes_stale_html(self):
+        self.sample()
+        stale = self.out_dir / "calibration_sample.html"
+        stale.write_text("old grid")
+        self.assertEqual(self.sample(), 0)
+        self.assertFalse(stale.exists())
+
+    def test_first_sample_leaves_unrelated_html_alone(self):
+        other = self.out_dir / "calibration_sample.html"
+        other.parent.mkdir(parents=True)
+        other.write_text("kept")
+        self.assertEqual(self.sample(), 0)
+        self.assertTrue(other.exists())
 
     def test_sample_is_deterministic(self):
         self.sample("--seed", "3")
