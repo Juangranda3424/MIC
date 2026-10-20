@@ -11,11 +11,14 @@ from .criteria import round_or_blank
 class VideoRecord:
     """One registered video, i.e. one manifest.csv row.
 
-    Probe fields hold ``""`` when ffprobe failed or reported nothing.
+    ``category`` is the unified category (blank when unknown) and
+    ``source_category`` the raw label it was mapped from. Probe fields hold
+    ``""`` when ffprobe failed or reported nothing.
     """
 
     video_id: str
     category: str
+    source_category: str
     rel_path: str
     sha256: str
     camera_id: str

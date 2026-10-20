@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-VALID_CATEGORIES = frozenset({"Handgun", "Machine_Gun", "No_Gun", "HG", "MG", "NEG"})
-WEAPON_CATEGORIES = frozenset({"Handgun", "Machine_Gun", "HG", "MG"})
+from .categories import LABELED_CATEGORIES, UNIFIED_CATEGORIES
+
 MIN_WIDTH = 640
 MIN_HEIGHT = 480
 MIN_FPS = 15
@@ -53,11 +53,13 @@ def evaluate_row(row: Mapping) -> tuple[str, str]:
     low_resolution, low_fps.
 
     Args:
-        row: Manifest row (probe fields may be numbers, strings or blank).
+        row: Manifest row; ``category`` holds the unified category and probe
+            fields may be numbers, strings or blank.
 
     Returns:
         ``(status, exclusion_reason)``: ``("excluded", <code>)``,
-        ``("pending_label", "")`` for weapon videos without label.json, or
+        ``("pending_label", "")`` for categories that need bounding boxes
+        (``LABELED_CATEGORIES``) without label.json, or
         ``("accepted", "")``.
     """
     width = as_float(row.get("width"))
@@ -68,7 +70,7 @@ def evaluate_row(row: Mapping) -> tuple[str, str]:
     if row.get("duplicate_of"):
         return STATUS_EXCLUDED, "duplicate"
     category = row.get("category", "")
-    if category not in VALID_CATEGORIES:
+    if category not in UNIFIED_CATEGORIES:
         return STATUS_EXCLUDED, "unknown_category"
     if not all(row.get(k) for k in ("camera_id", "location_id", "subject_id")):
         return STATUS_EXCLUDED, "missing_metadata"
@@ -76,6 +78,6 @@ def evaluate_row(row: Mapping) -> tuple[str, str]:
         return STATUS_EXCLUDED, "low_resolution"
     if fps is None or fps < MIN_FPS:
         return STATUS_EXCLUDED, "low_fps"
-    if category in WEAPON_CATEGORIES and row.get("has_label_json") != "true":
+    if category in LABELED_CATEGORIES and row.get("has_label_json") != "true":
         return STATUS_PENDING_LABEL, ""
     return STATUS_ACCEPTED, ""

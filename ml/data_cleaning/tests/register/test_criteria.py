@@ -10,7 +10,7 @@ from ml.data_cleaning.register.domain.video_record import COLUMNS
 
 def base_row(**overrides) -> dict:
     row = {
-        "category": "No_Gun", "camera_id": "C1", "location_id": "P1", "subject_id": "V1",
+        "category": "sin_objeto", "camera_id": "C1", "location_id": "P1", "subject_id": "V1",
         "has_label_json": "false", "duplicate_of": "", "fps": 30.0, "width": 640,
         "height": 480, "duration_s": 2.5, "codec": "h264",
     }
@@ -24,7 +24,11 @@ class ColumnsTest(unittest.TestCase):
             COLUMNS[-7:],
             ["fps", "width", "height", "duration_s", "codec", "status", "exclusion_reason"],
         )
-        self.assertEqual(COLUMNS[:11][-1], "duplicate_of")
+        self.assertEqual(COLUMNS[:12][-1], "duplicate_of")
+
+    def test_source_category_after_category(self):
+        idx = COLUMNS.index("category")
+        self.assertEqual(COLUMNS[idx + 1], "source_category")
 
 
 class EvaluateRowTest(unittest.TestCase):
@@ -39,8 +43,8 @@ class EvaluateRowTest(unittest.TestCase):
         self.assertExcluded(base_row(duplicate_of="other"), "duplicate")
 
     def test_unknown_category(self):
-        self.assertExcluded(base_row(category="Rifle"), "unknown_category")
-        self.assertExcluded(base_row(category=""), "unknown_category")
+        for cat in ("Rifle", "", "Handgun", "No_Gun", "HG", "NEG"):
+            self.assertExcluded(base_row(category=cat), "unknown_category")
 
     def test_missing_metadata(self):
         for key in ("camera_id", "location_id", "subject_id"):
@@ -59,15 +63,20 @@ class EvaluateRowTest(unittest.TestCase):
         self.assertExcluded(base_row(duplicate_of="x", category="Rifle", width=10), "duplicate")
         self.assertExcluded(base_row(category="Rifle", camera_id=""), "unknown_category")
 
-    def test_pending_label_for_weapon_without_label(self):
-        for cat in ("Handgun", "Machine_Gun", "HG", "MG"):
+    def test_pending_label_for_labeled_categories_without_label(self):
+        for cat in ("arma_de_fuego", "cuchillo", "objeto_no_peligroso"):
             self.assertEqual(evaluate_row(base_row(category=cat)), ("pending_label", ""))
 
     def test_accepted(self):
         self.assertEqual(evaluate_row(base_row()), ("accepted", ""))
-        self.assertEqual(evaluate_row(base_row(category="NEG")), ("accepted", ""))
+        for cat in ("arma_de_fuego", "cuchillo", "objeto_no_peligroso"):
+            self.assertEqual(
+                evaluate_row(base_row(category=cat, has_label_json="true")), ("accepted", "")
+            )
+
+    def test_sin_objeto_accepted_without_label(self):
         self.assertEqual(
-            evaluate_row(base_row(category="Handgun", has_label_json="true")), ("accepted", "")
+            evaluate_row(base_row(category="sin_objeto", has_label_json="false")), ("accepted", "")
         )
 
     def test_numeric_strings_from_csv(self):
