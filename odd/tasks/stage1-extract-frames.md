@@ -17,7 +17,8 @@ Blurry or dark frames must stay in the dataset with a flag: the requirements ask
 - New stage package `ml/data_cleaning/extract/` mirroring `split/` (domain / application / adapters / cli).
 - Config `ml/data_cleaning/extract/config/extract_config.json`.
 - Tests under `ml/data_cleaning/tests/extract/`.
-- `ml/requirements.txt`, `ml/data_cleaning/README.md`, `docs/PROC/PROC-01-limpieza-datos.md`.
+- `ml/requirements.txt`, `ml/data_cleaning/README.md`.
+- `docs/PROC/` is written by the user; agents do not edit it (user decision 2026-10-20).
 
 ## Out of scope
 Event-window densification, redundancy pruning (stage 2), anonymization (stage 3). Partner training code (`ml/scripts/train.py`) is not touched.
@@ -27,7 +28,8 @@ Event-window densification, redundancy pruning (stage 2), anonymization (stage 3
   Route: delegated writer (trigger: 2+ non-trivial files).
 - [x] T2 Adapters + application + CLI: read manifest + split assignment, extract with ffmpeg to `ml/datasets/interim/frames/<video_id>/`, write `frames_index.csv`, summary; run on the full dataset.
   Route: delegated writer (trigger: 2+ non-trivial files).
-- [ ] T3 Calibration sample (100 random frames, fixed seed, CSV with empty `judgment` column) + docs (PROC-01 Paso 3, README).
+- [x] T3 Calibration sample (100 random frames, fixed seed, CSV with empty `judgment` column) + README docs. PROC-01 Paso 3 is out of scope: the user writes it.
+  Route: delegated writer (trigger: 2+ non-trivial files).
 
 ## Acceptance criteria
 - Every video with a split produces frames and index rows; a video that fails to decode is reported, not silently skipped.
@@ -47,7 +49,9 @@ Strategy: ask-on-risk. Forecast ~800 authored lines (code + tests + docs). Chain
 ## Progress / evidence
 - T1: tests written first. RED: `Ran 86 tests`, `FAILED (errors=3)` (the 3 new extract test modules fail to import: package missing). GREEN: `Ran 124 tests`, `OK` (83 existing + 41 new extract tests). Deps installed in `.venv`: numpy 2.5.4, Pillow 12.3.0 (kept inside the `Pillow>=10,<13` pin); `numpy>=2,<3` added to `ml/requirements.txt`. Commit `4347635`.
 - T2: tests written first. RED: `Ran 101 tests`, `FAILED (errors=6)` (new modules missing; helpers import `ports`, so the T1 test modules failed to import too). GREEN: `Ran 157 tests`, `OK` (124 existing + 33 new: sampling, application, CLI, adapters incl. a real ffmpeg integration test on a synthetic `testsrc` video). Added domain helper `domain/sampling.py` (`sampling_step`: pure step rule `max(1, round(src_fps / fps))`). ffmpeg 8.1.3 uses `-fps_mode vfr` (no `-vsync`), 600 s timeout per video. `--overwrite` only deletes a frames dir holding the `.extract_frames` marker written by the CLI; outputs inside `--input` are refused (exit 2).
-  Smoke (`--limit 3`): 49 frames, exit 0. Full run (`--overwrite`, 397 videos): exit 0, wall 672 s, processed 397 / failed 0 / skipped 0, 7279 frames (kept 7279, discarded 0: no black or bit-identical frames; min luma_mean 80.5, min diff_prev 0.754), flags none (thresholds null until calibration). Per split: train 5168, val 700, test 1411. `ml/datasets/interim/frames` = 854M (git-ignored).
+  Smoke (`--limit 3`): 49 frames, exit 0. Full run (`--overwrite`, 397 videos): exit 0, wall 672 s, processed 397 / failed 0 / skipped 0, 7279 frames (kept 7279, discarded 0: no black or bit-identical frames; min luma_mean 80.5, min diff_prev 0.754), flags none (thresholds null until calibration). Per split: train 5168, val 700, test 1411. `ml/datasets/interim/frames` = 854M (git-ignored). Commit `4c8c82d`.
+- T3: tests written first. RED: `Ran 159 tests`, `FAILED (errors=2)` (the 2 new test modules fail to import: calibration modules missing). GREEN: `Ran 185 tests`, `OK` (157 existing + 28 new: allocation, stratified sampling and determinism, kept-only, judgment parsing, threshold fit incl. tie and null cases, CLI sample/fit, overwrite guard, `fit --write` only touching `flags`). Added `domain/calibration.py`, `application/calibrate.py`, `adapters/calibration_io.py`, `calibrate/` (CLI `sample`/`fit`); T1/T2 code unchanged except the package docstring. Threshold rule: midpoint cut maximizing balanced accuracy, ties to the cut that flags fewer frames; no positives → null. README `### extract/` section and pipeline row added.
+  Real run `calibrate sample`: exit 0, 100 kept frames (seed 42) C1 41 / C2 59 (index: C1 3003, C2 4276), `ml/datasets/interim/calibration/calibration_sample.{csv,html}` (git-ignored). Thresholds still null: pending the user's judgments.
 
 ## Next step
-T3.
+User judges the 100 frames in calibration_sample.csv, then `calibrate fit --write` and re-run extract with --overwrite.

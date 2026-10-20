@@ -6,6 +6,8 @@ config model), ``ports`` (extractor and loader contracts), ``adapters``
 Rule: flag, don't delete; only black, frozen or corrupt frames are marked
 discarded, and their files stay on disk. Run with
 ``python -m ml.data_cleaning.extract --input <raw videos root>``.
+Flag thresholds are calibrated from frames judged by hand with
+``python -m ml.data_cleaning.extract.calibrate {sample,fit}``.
 """
 
 from .application.extract_frames import (
