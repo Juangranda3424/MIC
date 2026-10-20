@@ -25,7 +25,8 @@ Event-window densification, redundancy pruning (stage 2), anonymization (stage 3
 ## Tasks
 - [x] T1 Domain: per-frame metrics (Laplacian variance, mean luminance, % saturated pixels, mean abs diff vs previous frame), flag/discard rules, config model with validation. Add numpy + Pillow.
   Route: delegated writer (trigger: 2+ non-trivial files).
-- [ ] T2 Adapters + application + CLI: read manifest + split assignment, extract with ffmpeg to `ml/datasets/interim/frames/<video_id>/`, write `frames_index.csv`, summary; run on the full dataset.
+- [x] T2 Adapters + application + CLI: read manifest + split assignment, extract with ffmpeg to `ml/datasets/interim/frames/<video_id>/`, write `frames_index.csv`, summary; run on the full dataset.
+  Route: delegated writer (trigger: 2+ non-trivial files).
 - [ ] T3 Calibration sample (100 random frames, fixed seed, CSV with empty `judgment` column) + docs (PROC-01 Paso 3, README).
 
 ## Acceptance criteria
@@ -44,7 +45,9 @@ Strategy: ask-on-risk. Forecast ~800 authored lines (code + tests + docs). Chain
 | 3 | `feat/stage1-03-calibration-docs` | T3 | PR 2 branch |
 
 ## Progress / evidence
-- T1: tests written first. RED: `Ran 86 tests`, `FAILED (errors=3)` (the 3 new extract test modules fail to import: package missing). GREEN: `Ran 124 tests`, `OK` (83 existing + 41 new extract tests). Deps installed in `.venv`: numpy 2.5.4, Pillow 12.3.0 (kept inside the `Pillow>=10,<13` pin); `numpy>=2,<3` added to `ml/requirements.txt`.
+- T1: tests written first. RED: `Ran 86 tests`, `FAILED (errors=3)` (the 3 new extract test modules fail to import: package missing). GREEN: `Ran 124 tests`, `OK` (83 existing + 41 new extract tests). Deps installed in `.venv`: numpy 2.5.4, Pillow 12.3.0 (kept inside the `Pillow>=10,<13` pin); `numpy>=2,<3` added to `ml/requirements.txt`. Commit `4347635`.
+- T2: tests written first. RED: `Ran 101 tests`, `FAILED (errors=6)` (new modules missing; helpers import `ports`, so the T1 test modules failed to import too). GREEN: `Ran 157 tests`, `OK` (124 existing + 33 new: sampling, application, CLI, adapters incl. a real ffmpeg integration test on a synthetic `testsrc` video). Added domain helper `domain/sampling.py` (`sampling_step`: pure step rule `max(1, round(src_fps / fps))`). ffmpeg 8.1.3 uses `-fps_mode vfr` (no `-vsync`), 600 s timeout per video. `--overwrite` only deletes a frames dir holding the `.extract_frames` marker written by the CLI; outputs inside `--input` are refused (exit 2).
+  Smoke (`--limit 3`): 49 frames, exit 0. Full run (`--overwrite`, 397 videos): exit 0, wall 672 s, processed 397 / failed 0 / skipped 0, 7279 frames (kept 7279, discarded 0: no black or bit-identical frames; min luma_mean 80.5, min diff_prev 0.754), flags none (thresholds null until calibration). Per split: train 5168, val 700, test 1411. `ml/datasets/interim/frames` = 854M (git-ignored).
 
 ## Next step
-T2.
+T3.
