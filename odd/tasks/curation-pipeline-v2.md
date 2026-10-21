@@ -30,7 +30,7 @@ Today stages 0-1 exist but dataset knowledge (class map, naming regex without ta
 - [x] T5 `s07_quality`: `metrics.json` + HTML report (coverage per split/camera/location/category, lighting spread, box area and tiny boxes, box center heatmap, empty-label share, integrity, sufficiency gap, missing-anonymization warning); thresholds in config. Route: delegated writer (trigger: 2+ non-trivial files). Commit `274c37a`.
 - [x] T6 `s08_materialize`: build `train/val/test` from the index + labels; assert no group/hash in two splits, near-duplicates across splits reported, every class in every split. Route: delegated writer (trigger: 2+ non-trivial files). Commit `948c65b`.
 - [x] T7 `s10_export`: YOLO `images|labels/{train,val,test}`, `data.yaml`, `DATASET_CARD.md`, structural validation. Route: delegated writer (trigger: 2+ non-trivial files). Commit `9eb3c98`.
-- [x] T8 Orchestrator (`run/` package, `python -m ml.data_cleaning.run`) + `pipelines/*.json`: run stages X..Y with one command from raw videos. Route: delegated writer (trigger: 2+ non-trivial files).
+- [x] T8 Orchestrator (`run/` package, `python -m ml.data_cleaning.run`) + `pipelines/*.json`: run stages X..Y with one command from raw videos. Route: delegated writer (trigger: 2+ non-trivial files). Commit `ccfeb4b`.
 
 ## Acceptance criteria
 - Every stage runs as `python -m ml.data_cleaning.<stage>` and from the orchestrator (`python -m ml.data_cleaning.run`).
