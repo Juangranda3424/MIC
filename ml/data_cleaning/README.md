@@ -15,7 +15,7 @@ ml/data_cleaning/
 ├── s01_extract/         stage 1: frames, technical flags, threshold calibration
 ├── s02_redundancy/      stage 2: near-duplicate groups per video, over-pruning review
 ├── s05_import_labels/   stage 5 (import half): existing label files → per-frame labels and boxes
-├── s07_quality/         (planned) quality metrics and HTML report
+├── s07_quality/         stage 7: quality metrics, gates and HTML report before training
 ├── s08_materialize/     (planned) train/val/test from index + labels
 ├── s10_export/          (planned) YOLO export, data.yaml, dataset card
 ├── profiles/            per-dataset JSON profiles (see profiles/README.md)
@@ -42,6 +42,7 @@ License and consent are not tracked per video: they are stated only in the final
 | `s01_extract/` (stage 1) | Sample frames from every split video with ffmpeg, compute technical metrics per frame and write `frames_index.csv`. Flag, don't delete: blurry/dark/saturated frames are kept with flags; only black, frozen or corrupt frames are marked discarded. `s01_extract/calibrate` fits the flag thresholds from frames judged by hand. |
 | `s02_redundancy/` (stage 2) | Group near-identical frames within each video (pHash + thumbnail MSE) and mark all but the sharpest as `redundant`, except inside event windows. Report-only by default (`apply: false`); `s02_redundancy.review` measures over-pruning on 30 pairs judged by hand. |
 | `s05_import_labels/` (stage 5, import half) | Read the dataset's own label files (UCLM: COCO `label.json` beside each video) for every kept frame and write a versioned label table: `frames.csv` (label state per frame), `boxes.csv` (boxes in frame pixels, unified class) and `meta.json`. Pseudo-labelling / tracking (stage 5b) needs a trained model and is not built. |
+| `s07_quality/` (stage 7) | Quality report before training: coverage per split / camera / location / subject, class sufficiency vs Ultralytics guidance, background share, box area, tiny boxes and centre heatmaps, lighting spread, optional background complexity, integrity and process status. Writes `metrics.json` + a self-contained `quality_report.html`; stops (exit 1) when a blocking gate in `config/quality_gates.json` fails. |
 
 Run: `python -m ml.data_cleaning.s00_register --input <videos root> --output <manifest.csv> [--profile uclm]`
 (`--environment` applies to every row of the run; `--source` and `--name-regex` override the profile.)
@@ -236,6 +237,59 @@ UCLM evidence: `image_id = source_frame + 1` on all 279 label files; each file d
 | `cli.py`, `__main__.py` | Argument parsing, profile loading and exit codes only. |
 
 Tests mirror the layers under `tests/s05_import_labels/`.
+
+### `s07_quality/` (stage 7: quality report and gates)
+
+Measures the dataset before training and stops the pipeline when a blocking gate fails. It only reads; nothing upstream is changed.
+
+Run: `python -m ml.data_cleaning.s07_quality [--manifest ml/datasets/interim/manifest.csv] [--assignment ml/datasets/interim/split_assignment.csv] [--index ml/datasets/interim/frames_index.csv] [--frames-dir ml/datasets/interim/frames] [--labels-dir ml/datasets/labels/v1] [--redundancy ml/datasets/interim/redundancy_index.csv] [--extract-config ml/data_cleaning/s01_extract/config/extract_config.json] [--config ml/data_cleaning/s07_quality/config/quality_gates.json] [--output-dir ml/datasets/reports/<labels version>] [--image-metrics]`
+
+Inputs: the kept frames of `frames_index.csv` joined with the manifest (`subject_id`, optional `environment`), the split assignment, a labels version (`frames.csv`, `boxes.csv`, `meta.json`) and, optionally, the redundancy index (its `selected` column gives the "selected" counts beside every total). The extract config is read only to know whether the flag thresholds are calibrated (absent: "unknown").
+
+Metrics (`metrics.json`, all numbers; percentages 0..100):
+
+| Block | What |
+|---|---|
+| `counts` | Frames, videos, boxes, selected frames, frames per label state. |
+| `coverage` | Frames, videos and boxes per split for each `category`, `camera_id`, `location_id`, `subject_id`, `environment` (dimensions with no value are skipped). |
+| `sufficiency` | Per class: images (frames with >= 1 box) and instances per split, plus the train gap to the targets (Ultralytics guidance: >= 1500 images and >= 10000 instances per class). |
+| `background_share` | Per split: frames with label state `empty` or `negative` / frames, vs the target range (default 0-10 %). |
+| `boxes` | Relative area (box area / frame area) quantiles and histogram, tiny boxes, and a 10x10 heatmap of box centres per split. Tiny = shortest side under `min_side_px` (32) after letterboxing the frame to `imgsz` (640, the training size; `null` = frame pixels), or area under `max_relative_area` when set. |
+| `lighting` | `luma_mean` from the index: distribution overall, per split and per camera, between videos (per-video means) and the mean within-video std. |
+| `background_complexity` | Only with `--image-metrics` (reads every frame): edge density = fraction of pixels whose gradient magnitude is above `gradient_threshold` on the frame downscaled to `max_side`, per split and camera. |
+| `integrity` | Errors per check with up to 10 example frame ids: `missing_files`, `unreadable_frames`, `frames_without_labels`, `labels_unknown_frames`, `unknown_box_frames`, `out_of_bounds_boxes`, `box_count_mismatch`, `unlabeled_frames`, `missing_in_labels`, `split_mismatch` (index split differs from the assignment). Discarded frames by reason are listed, not counted. `unlabeled` frames are errors here: training on them would teach their weapon as background. |
+| `process` | Flags calibrated (yes / no / unknown), redundancy given / redundant count / applied, anonymization: always `NOT DONE: exports contain faces; not for delivery` until stage 3 exists. |
+| `annotation_quality` | `not measured yet` (needs stage 4/6). |
+| `gates`, `gate_summary` | Result of every gate and their counts. |
+
+`quality_report.html` shows the same numbers: a gate summary card at the top (BLOCKED / READY WITH WARNINGS / READY), then the sections with tables and inline SVG charts (hover a bar or cell for its value). It is self-contained (inline CSS and SVG, no script, no external URL), follows the system light/dark theme and fits a phone screen.
+
+Gates (`s07_quality/config/quality_gates.json`, committed: the team's thresholds). Each gate is `{"id", "description", "severity": "blocking" | "warning", ...threshold}`; a gate left out of the list is not evaluated.
+
+| Gate | Default severity | Rule |
+|---|---|---|
+| `integrity` | blocking | integrity errors <= `max_errors` (0) |
+| `class_in_every_split` | blocking | every class with boxes has boxes in train, val and test |
+| `no_empty_split` | blocking | every split holds frames |
+| `background_share` | warning | every split inside the `background_share` range |
+| `sufficiency` | warning | no train gap for any class |
+| `tiny_boxes` | warning | tiny boxes <= `max_pct` (20 %) |
+| `flags_calibrated` | warning | at least one extract flag threshold is not null |
+| `anonymization` | warning | faces anonymized (always fails today) |
+
+The other sections of the config are `sufficiency` (`min_images_per_class`, `min_instances_per_class`), `background_share` (`min_pct`, `max_pct`), `tiny_box` (`min_side_px`, `imgsz`, `max_relative_area`) and `edge_density` (`gradient_threshold` 40.0 on 0..255 gray, `max_side` 320). Validation is strict: unknown keys or gate ids, a gate listed twice, an unknown severity, an empty description, booleans as numbers or out-of-range values exit 2.
+
+Exit codes: 0 no blocking gate failed (warnings allowed); 1 a blocking gate failed (both outputs are still written); 2 unreadable or invalid inputs (missing file or column, bad JSON, invalid config, frames dir not a directory).
+
+| Path | Layer / responsibility |
+|---|---|
+| `domain/` | Pure rules: `records.py` (`FrameRecord`, `BoxRecord`), `metrics.py` (coverage, sufficiency, background share, box geometry, lighting, integrity checks, distributions), `config.py` (`QualityConfig`, `GateSpec`, validation), `gates.py` (gate rules, pass / warn / fail, summary), `errors.py`. No I/O. |
+| `ports.py` | `EdgeMeter` contract (frame image → edge density). |
+| `adapters/` | I/O: `json_io.py` (config, extract flags, labels meta, atomic outputs), `image_metrics.py` (Pillow edge density), `html_report.py` (self-contained page with inline SVG). |
+| `application/build_quality.py` | Use case: join inputs → integrity checks → metrics → gates, summary lines. |
+| `cli.py`, `__main__.py` | Argument parsing and exit codes only. |
+
+Tests mirror the layers under `tests/s07_quality/`.
 
 ## Legacy audits and tools (`legacy/`)
 

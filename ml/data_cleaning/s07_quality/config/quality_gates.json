@@ -1,0 +1,63 @@
+{
+  "sufficiency": {
+    "min_images_per_class": 1500,
+    "min_instances_per_class": 10000
+  },
+  "background_share": {
+    "min_pct": 0.0,
+    "max_pct": 10.0
+  },
+  "tiny_box": {
+    "min_side_px": 32,
+    "imgsz": 640,
+    "max_relative_area": null
+  },
+  "edge_density": {
+    "gradient_threshold": 40.0,
+    "max_side": 320
+  },
+  "gates": [
+    {
+      "id": "integrity",
+      "description": "No integrity errors (missing or unreadable files, bad boxes, unlabeled frames, label rows out of sync, split mismatches).",
+      "severity": "blocking",
+      "max_errors": 0
+    },
+    {
+      "id": "class_in_every_split",
+      "description": "Every class with boxes has boxes in train, val and test.",
+      "severity": "blocking"
+    },
+    {
+      "id": "no_empty_split",
+      "description": "Train, val and test each hold at least one frame.",
+      "severity": "blocking"
+    },
+    {
+      "id": "background_share",
+      "description": "Background frames (empty + negative) per split inside the target range.",
+      "severity": "warning"
+    },
+    {
+      "id": "sufficiency",
+      "description": "Train reaches the per-class image and instance targets (Ultralytics guidance).",
+      "severity": "warning"
+    },
+    {
+      "id": "tiny_boxes",
+      "description": "Share of tiny boxes at the training size under the limit.",
+      "severity": "warning",
+      "max_pct": 20.0
+    },
+    {
+      "id": "flags_calibrated",
+      "description": "Extract flag thresholds are calibrated (not null).",
+      "severity": "warning"
+    },
+    {
+      "id": "anonymization",
+      "description": "Faces are anonymized (stage 3).",
+      "severity": "warning"
+    }
+  ]
+}
