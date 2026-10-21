@@ -1,0 +1,28 @@
+{
+  "title": "UCLM firearm detection frames (curated)",
+  "version": "v1",
+  "sources": [
+    {
+      "name": "Action recognition and object detection dataset for firearm-related actions (UCLM)",
+      "url_or_reference": "Mendeley Data, Ruiz-Santaquiteria et al. (2023); described in Ruiz-Santaquiteria et al. (2024), 'Firearm-related action recognition and object detection dataset for video surveillance systems'",
+      "license": "CC BY-NC 3.0",
+      "notes": "Gun_Action_Recognition_Dataset: videos with COCO label.json beside each labelled video; boxes reused as they are (image_id = source_frame + 1). Non-commercial use only; attribute the authors."
+    }
+  ],
+  "consent": null,
+  "intended_use": "Academic research on weapon detection in CCTV footage: training and evaluating object detectors (Ultralytics YOLO) in internal experiments.",
+  "out_of_scope_use": "Commercial use (the source license is non-commercial); identifying, profiling or tracking people; deployment or any decision affecting real people without anonymization and further validation; redistribution as a deliverable while faces are not anonymized.",
+  "authors": "TODO",
+  "contact": "TODO",
+  "anonymized": false,
+  "known_limitations": [
+    "Subject V1 appears in every location and every split (val and test hold only V1; V2-V4 are in train only), so subject leakage between train, val and test cannot be avoided.",
+    "Test holds only camera C1 videos from location P2; val holds only camera C1 from location P4: per-split camera and scene coverage is narrow (camera C2 is train only).",
+    "Background frames (empty + negative) are far above the 0-10 % target in every split (about 52-66 %).",
+    "About 53 % of the boxes are tiny (shortest side under 32 px at a 640 training size).",
+    "Only arma_de_fuego is present: cuchillo and objeto_no_peligroso have no images or boxes in this dataset.",
+    "Extract flag thresholds (blur, darkness, saturation) were not calibrated when this version was built: flagged frames were not filtered.",
+    "Near-duplicate redundancy was measured (stage 2) but not applied: consecutive similar frames are still included.",
+    "Images contain faces: anonymization (stage 3) has not been done."
+  ]
+}
