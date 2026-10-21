@@ -4,18 +4,39 @@ Everything used to prepare and clean the dataset lives here. Training code stays
 
 Run everything from the repository root. Datasets and reports live under `ml/datasets/` (git-ignored).
 
+## Layout
+
+Stage folders are numbered in pipeline order (the number is the stage of the curation flow). Each stage runs as `python -m ml.data_cleaning.<folder>`.
+
+```text
+ml/data_cleaning/
+├── s00_register/        stage 0: video manifest
+├── s00_split/           stage 0: partition by group and test freeze
+├── s01_extract/         stage 1: frames, technical flags, threshold calibration
+├── s02_redundancy/      (planned) near-duplicate groups per video
+├── s05_import_labels/   (planned) existing labels → per-frame label table
+├── s07_quality/         (planned) quality metrics and HTML report
+├── s08_materialize/     (planned) train/val/test from index + labels
+├── s10_export/          (planned) YOLO export, data.yaml, dataset card
+├── profiles/            (planned) per-dataset JSON profiles
+├── common/              (planned) code shared by stages
+├── run.py               (planned) run stages X..Y with one command
+├── legacy/              standalone scripts for the old weapons_yolo dataset
+└── tests/               mirrors the stage folders
+```
+
 ## Pipeline stages
 
 | Module | Purpose |
 |---|---|
-| `register/` (stage 0) | Build `manifest.csv` from videos (ffprobe fps/resolution/duration/codec, sha256, camera/location/subject, unified `category` plus raw `source_category`, `license_or_consent`) with per-video `status` (accepted/pending_label/excluded) and `exclusion_reason`. |
-| `extract/` (stage 1) | Sample frames from every split video with ffmpeg, compute technical metrics per frame and write `frames_index.csv`. Flag, don't delete: blurry/dark/saturated frames are kept with flags; only black, frozen or corrupt frames are marked discarded. `extract/calibrate` fits the flag thresholds from frames judged by hand. |
+| `s00_register/` (stage 0) | Build `manifest.csv` from videos (ffprobe fps/resolution/duration/codec, sha256, camera/location/subject, unified `category` plus raw `source_category`, `license_or_consent`) with per-video `status` (accepted/pending_label/excluded) and `exclusion_reason`. |
+| `s00_split/` (stage 0) | Assign every video to train/val/test by group and freeze the test set. |
+| `s01_extract/` (stage 1) | Sample frames from every split video with ffmpeg, compute technical metrics per frame and write `frames_index.csv`. Flag, don't delete: blurry/dark/saturated frames are kept with flags; only black, frozen or corrupt frames are marked discarded. `s01_extract/calibrate` fits the flag thresholds from frames judged by hand. |
 
-Run: `python -m ml.data_cleaning.register --input <videos root> --output <manifest.csv> --license "CC BY-NC 3.0"`
+Run: `python -m ml.data_cleaning.s00_register --input <videos root> --output <manifest.csv> --license "CC BY-NC 3.0"`
 (`--license` and `--environment` apply to every row of the run; a blank license excludes the row with `missing_license`.)
-(`python -m ml.data_cleaning.s00_register ...` is a compatibility shim with identical behavior.)
 
-### `register/` layout
+### `s00_register/` layout
 
 | Path | Layer / responsibility |
 |---|---|
@@ -25,17 +46,17 @@ Run: `python -m ml.data_cleaning.register --input <videos root> --output <manife
 | `application/build_manifest.py` | Use case: scan → probe → dedup → status, plus summary lines. |
 | `cli.py`, `__main__.py` | Argument parsing and exit codes only. |
 
-Tests mirror the layers under `tests/register/`.
+Tests mirror the layers under `tests/s00_register/`.
 
-### `split/` (stage 0: partition and test freeze)
+### `s00_split/` (stage 0: partition and test freeze)
 
 Assigns every assignable video (`accepted` or `pending_label`) to train/val/test by group, before any labeling. `excluded` rows are skipped.
 
-Run: `python -m ml.data_cleaning.split [--manifest ml/datasets/interim/manifest.csv] [--config ml/data_cleaning/split/config/split_groups.json] [--output ml/datasets/interim/split_assignment.csv] [--freeze | --unfreeze]`
+Run: `python -m ml.data_cleaning.s00_split [--manifest ml/datasets/interim/manifest.csv] [--config ml/data_cleaning/s00_split/config/split_groups.json] [--output ml/datasets/interim/split_assignment.csv] [--freeze | --unfreeze]`
 
 Output columns: `video_id, sha256, category, location_id, subject_id, camera_id, split`.
 
-Config (`split/config/split_groups.json`, committed: it is the freeze record):
+Config (`s00_split/config/split_groups.json`, committed: it is the freeze record):
 
 ```json
 {
@@ -63,13 +84,13 @@ Freeze workflow: `--freeze` stores the current test video ids and hashes in the 
 | `application/assign_splits.py` | Use case: assign → check → freeze/unfreeze, plus summary lines. |
 | `cli.py`, `__main__.py` | Argument parsing and exit codes only. |
 
-Tests mirror the layers under `tests/split/`.
+Tests mirror the layers under `tests/s00_split/`.
 
-### `extract/` (stage 1: frames and technical flags)
+### `s01_extract/` (stage 1: frames and technical flags)
 
 Samples every video that has a split (accepted rows of `manifest.csv` joined with `split_assignment.csv`) at a fixed fps, computes per-frame metrics and classifies each frame.
 
-Run: `python -m ml.data_cleaning.extract --input <raw videos root> [--manifest ml/datasets/interim/manifest.csv] [--assignment ml/datasets/interim/split_assignment.csv] [--config ml/data_cleaning/extract/config/extract_config.json] [--frames-dir ml/datasets/interim/frames] [--index ml/datasets/interim/frames_index.csv] [--overwrite] [--limit N]`
+Run: `python -m ml.data_cleaning.s01_extract --input <raw videos root> [--manifest ml/datasets/interim/manifest.csv] [--assignment ml/datasets/interim/split_assignment.csv] [--config ml/data_cleaning/s01_extract/config/extract_config.json] [--frames-dir ml/datasets/interim/frames] [--index ml/datasets/interim/frames_index.csv] [--overwrite] [--limit N]`
 
 Outputs:
 - `ml/datasets/interim/frames/<video_id>/<video_id>_f<source_frame>.jpg` (the dir holds a `.extract_frames` marker; `--overwrite` only deletes a dir with that marker).
@@ -77,7 +98,7 @@ Outputs:
 
 Metrics: `sharpness` (Laplacian variance; it depends on resolution, so compare per camera), `luma_mean` (0..255), `saturated_pct` (% of pixels >= `saturation_value`), `diff_prev` (mean abs diff vs the previous sampled frame; empty on the first).
 
-Config (`extract/config/extract_config.json`):
+Config (`s01_extract/config/extract_config.json`):
 
 ```json
 {
@@ -95,7 +116,7 @@ Rule: flag, don't delete. The model must stay robust to blur and low light, and 
 
 Exit codes: 0 ok; 1 a video failed or a config rule broke; 2 unreadable or invalid inputs, or unsafe output paths (outputs inside `--input`, non-empty frames dir without `--overwrite`).
 
-Calibration of the flag thresholds (`python -m ml.data_cleaning.extract.calibrate`):
+Calibration of the flag thresholds (`python -m ml.data_cleaning.s01_extract.calibrate`):
 1. `sample [--size 100] [--seed 42] [--splits train,val]`: draws kept frames from `frames_index.csv`, only from train and val by default (the test set must not tune anything; an unknown split name exits 2), stratified by `camera_id` in proportion to its frame count. Writes `ml/datasets/interim/calibration/calibration_sample.csv` (`frame_id, video_id, split, camera_id, rel_path, sharpness, luma_mean, saturated_pct, judgment`) with an empty `judgment` column. A sample that already holds a judgment is not replaced without `--overwrite` (exit 2).
 2. `review [--port 8765] [--no-browser]`: starts a local server and opens the review page in the browser. The server only listens on `127.0.0.1`. One frame at a time, labelled with `frame_id` only (metrics are hidden so judging is not biased). Keys: `1` good (exclusive, jumps to the next frame), `2` blurry, `3` dark, `4` saturated (defects toggle and combine), `0` clear, `←`/`→` navigate, `N` next unjudged. Each change is saved to the CSV right away (atomic write; other columns and row order untouched) as `good`, or `blurry`, `dark`, `saturated` joined with `;`. Ctrl+C stops it; re-run to resume.
 3. `fit`: per flag, proposes the cut point on its metric that maximizes balanced accuracy between frames judged with that defect and the rest (ties: the cut that flags fewer frames). Prints threshold, positives, TP/FP/FN, balanced accuracy and per-camera metric ranges. A defect nobody judged gets `null`. Empty or unknown judgments: exit 1 listing the frame_ids.
@@ -110,9 +131,11 @@ Calibration of the flag thresholds (`python -m ml.data_cleaning.extract.calibrat
 | `application/` | Use cases: `extract_frames.py` (plan → extract → classify → index rows, summary), `calibrate.py` (build sample, set judgment, fit flags, report lines). |
 | `cli.py`, `__main__.py`, `calibrate/` | Argument parsing and exit codes only. |
 
-Tests mirror the layers under `tests/extract/`.
+Tests mirror the layers under `tests/s01_extract/`.
 
-## Audits and tools
+## Legacy audits and tools (`legacy/`)
+
+Standalone scripts for the old `weapons_yolo` YOLO dataset, kept for reference and reuse; they are not part of the pipeline. Run them as `python ml/data_cleaning/legacy/<script>.py`.
 
 | Script | Purpose |
 |---|---|
