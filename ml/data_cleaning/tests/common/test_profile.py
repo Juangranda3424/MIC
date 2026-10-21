@@ -23,7 +23,8 @@ def valid_dict() -> dict:
         "category_map": {"Gun": "arma_de_fuego", "None": "sin_objeto"},
         "category_resolution": ["folder", "name_prefix"],
         "category_case_sensitive": True,
-        "labels": {"format": "coco", "file_name": "label.json", "location": "beside_video"},
+        "labels": {"format": "coco", "file_name": "label.json", "location": "beside_video",
+                   "frame_id_offset": 1, "coordinate_space": "declared_image_size"},
         "acceptance": {"min_width": 640, "min_height": 480, "min_fps": 15},
     }
 
@@ -88,6 +89,25 @@ class FromDictTest(unittest.TestCase):
         self.assertInvalid(with_change(("labels", "location"), "sidecar_dir"), "labels.location")
         self.assertInvalid(with_change(("labels",), "label.json"), "labels")
 
+    def test_labels_import_options(self):
+        labels = DatasetProfile.from_dict(valid_dict()).labels
+        self.assertEqual((labels.frame_id_offset, labels.coordinate_space), (1, "declared_image_size"))
+        native = DatasetProfile.from_dict(with_change(("labels", "coordinate_space"), "native"))
+        self.assertEqual(native.labels.coordinate_space, "native")
+
+    def test_labels_import_options_default(self):
+        data = valid_dict()
+        del data["labels"]["frame_id_offset"], data["labels"]["coordinate_space"]
+        labels = DatasetProfile.from_dict(data).labels
+        self.assertEqual((labels.frame_id_offset, labels.coordinate_space), (0, "declared_image_size"))
+
+    def test_bad_labels_import_options_rejected(self):
+        self.assertInvalid(with_change(("labels", "frame_id_offset"), -1), "labels.frame_id_offset")
+        self.assertInvalid(with_change(("labels", "frame_id_offset"), 1.5), "labels.frame_id_offset")
+        self.assertInvalid(with_change(("labels", "frame_id_offset"), True), "labels.frame_id_offset")
+        self.assertInvalid(with_change(("labels", "coordinate_space"), "normalized"),
+                           "labels.coordinate_space")
+
     def test_bool_is_not_a_number(self):
         self.assertInvalid(with_change(("acceptance", "min_fps"), True), "acceptance.min_fps")
         self.assertInvalid(with_change(("acceptance", "min_width"), False), "acceptance.min_width")
@@ -130,6 +150,12 @@ class LoadProfileTest(unittest.TestCase):
         profile = load_profile("uclm")
         self.assertEqual(profile.name, "uclm")
         self.assertTrue((PROFILES_DIR / "uclm.json").is_file())
+
+    def test_uclm_label_import_options(self):
+        """Verified on the 279 UCLM label files: image_id = source_frame + 1, boxes in the
+        declared image size (1920x1080 for C2, 640x480 for C1, equal to the video size)."""
+        labels = load_profile("uclm").labels
+        self.assertEqual((labels.frame_id_offset, labels.coordinate_space), (1, "declared_image_size"))
 
     def test_path_to_json_file(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -14,6 +14,7 @@
   },
   "category_resolution": ["folder", "name_prefix"],
   "category_case_sensitive": true,
-  "labels": {"format": "coco", "file_name": "label.json", "location": "beside_video"},
+  "labels": {"format": "coco", "file_name": "label.json", "location": "beside_video",
+             "frame_id_offset": 1, "coordinate_space": "declared_image_size"},
   "acceptance": {"min_width": 640, "min_height": 480, "min_fps": 15}
 }

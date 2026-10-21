@@ -6,7 +6,7 @@ Use one with `--profile <name>` (a file in this folder, without `.json`) or `--p
 
 | Profile | Dataset |
 |---|---|
-| `uclm.json` | UCLM firearm-actions dataset: `<class folder>/<video_id>/video.mp4`, COCO `label.json` beside each labelled video. |
+| `uclm.json` | UCLM firearm-actions dataset: `<class folder>/<video_id>/video.mp4`, COCO `label.json` beside each labelled video (`image_id = source_frame + 1`). |
 | `own_recordings.json` | Team recordings named `<class>_C<cam>_P<location>_V<person>_T<take>.mp4`, e.g. `AF_C01_P003_V02_T004.mp4`. No labels yet. |
 
 License and consent are not tracked per video nor in profiles: they are stated only in the final dataset document (dataset card).
@@ -26,7 +26,9 @@ Validation is strict: unknown keys, missing required keys, wrong types and unsup
 | `category_map` | yes | Raw label or name code → unified category: `arma_de_fuego`, `cuchillo`, `objeto_no_peligroso` or `sin_objeto`. |
 | `category_resolution` | yes | Ordered list, a subset of `"folder"` (top-level folder under the input root) and `"name_prefix"` (video id before the first `_`). The first candidate that maps wins. |
 | `category_case_sensitive` | no | Default `true`. With `false`, labels match ignoring case (keys that collide ignoring case must map to the same category). |
-| `labels` | no | `null` (default) when the dataset has no labels, or `{"format": "coco", "file_name": "label.json", "location": "beside_video"}`. Only `coco` and `beside_video` are supported now. Sets `has_label_json`. |
+| `labels` | no | `null` (default) when the dataset has no labels, or `{"format": "coco", "file_name": "label.json", "location": "beside_video", "frame_id_offset": 1, "coordinate_space": "declared_image_size"}`. Only `coco` and `beside_video` are supported now. Sets `has_label_json` (register) and drives `s05_import_labels`. |
+| `labels.frame_id_offset` | no | Default `0`. Non-negative integer: the label image id of a frame is `source_frame + frame_id_offset` (`source_frame` is 0-based). UCLM: `1`. |
+| `labels.coordinate_space` | no | Default `"declared_image_size"`: box pixels refer to the width/height the label file declares for the image and are scaled to the extracted frame size. `"native"`: box pixels already are frame pixels (no scaling). UCLM: `declared_image_size` (verified: the declared size is the real video size, 640x480 for C1 and 1920x1080 for C2, and C2 boxes reach x+w 1918.5, y+h 1078.5). |
 | `acceptance` | yes | `{"min_width": int, "min_height": int, "min_fps": number}`; videos below them are excluded (`low_resolution`, `low_fps`). |
 
 ## Add a dataset

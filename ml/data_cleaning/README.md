@@ -14,7 +14,7 @@ ml/data_cleaning/
 ├── s00_split/           stage 0: partition by group and test freeze
 ├── s01_extract/         stage 1: frames, technical flags, threshold calibration
 ├── s02_redundancy/      stage 2: near-duplicate groups per video, over-pruning review
-├── s05_import_labels/   (planned) existing labels → per-frame label table
+├── s05_import_labels/   stage 5 (import half): existing label files → per-frame labels and boxes
 ├── s07_quality/         (planned) quality metrics and HTML report
 ├── s08_materialize/     (planned) train/val/test from index + labels
 ├── s10_export/          (planned) YOLO export, data.yaml, dataset card
@@ -27,7 +27,7 @@ ml/data_cleaning/
 
 ## Dataset profiles
 
-Everything dataset-specific lives in a JSON profile under `profiles/`: video extensions, how the video id is built, the name regex (camera, location, subject, optional take), the raw-label → unified-category map and where the raw label is read from (folder and/or name prefix), the label file beside each video, and the acceptance minimums (resolution, fps). A new dataset only needs a new profile when its layout fits these conventions.
+Everything dataset-specific lives in a JSON profile under `profiles/`: video extensions, how the video id is built, the name regex (camera, location, subject, optional take), the raw-label → unified-category map and where the raw label is read from (folder and/or name prefix), the label file beside each video (with its frame id offset and box coordinate space), and the acceptance minimums (resolution, fps). A new dataset only needs a new profile when its layout fits these conventions.
 
 Select one with `--profile <name>` (a file in `profiles/`) or `--profile path/to/file.json`; the default is `uclm`. Shipped: `uclm`, `own_recordings`. Fields and how to add a dataset: [profiles/README.md](profiles/README.md).
 
@@ -41,6 +41,7 @@ License and consent are not tracked per video: they are stated only in the final
 | `s00_split/` (stage 0) | Assign every video to train/val/test by group and freeze the test set. |
 | `s01_extract/` (stage 1) | Sample frames from every split video with ffmpeg, compute technical metrics per frame and write `frames_index.csv`. Flag, don't delete: blurry/dark/saturated frames are kept with flags; only black, frozen or corrupt frames are marked discarded. `s01_extract/calibrate` fits the flag thresholds from frames judged by hand. |
 | `s02_redundancy/` (stage 2) | Group near-identical frames within each video (pHash + thumbnail MSE) and mark all but the sharpest as `redundant`, except inside event windows. Report-only by default (`apply: false`); `s02_redundancy.review` measures over-pruning on 30 pairs judged by hand. |
+| `s05_import_labels/` (stage 5, import half) | Read the dataset's own label files (UCLM: COCO `label.json` beside each video) for every kept frame and write a versioned label table: `frames.csv` (label state per frame), `boxes.csv` (boxes in frame pixels, unified class) and `meta.json`. Pseudo-labelling / tracking (stage 5b) needs a trained model and is not built. |
 
 Run: `python -m ml.data_cleaning.s00_register --input <videos root> --output <manifest.csv> [--profile uclm]`
 (`--environment` applies to every row of the run; `--source` and `--name-regex` override the profile.)
@@ -185,6 +186,56 @@ Over-pruning review (`python -m ml.data_cleaning.s02_redundancy.review`, same sh
 Shared in `common/`: `csv_io.py` (required columns, atomic write), `splits.py` (split list parsing), `review_server.py` (localhost review server: page, items, images confined to the frames dir, judgment POST). `s01_extract` still has its own copies; it can move to these later.
 
 Tests mirror the layers under `tests/s02_redundancy/`.
+
+### `s05_import_labels/` (stage 5, import half: existing labels)
+
+Reuses the labels a dataset already ships, so only frames without them need hand labelling. It is the import half of stage 5; the other half (5b, pseudo-labels with a model and a tracker) needs a trained model and is not built.
+
+Run: `python -m ml.data_cleaning.s05_import_labels --input <raw dataset root> [--profile uclm] [--manifest ml/datasets/interim/manifest.csv] [--index ml/datasets/interim/frames_index.csv] [--output-dir ml/datasets/labels] [--version v1] [--overwrite]`
+
+Rule, for every frame with status `kept` in `frames_index.csv`:
+- The label file is `<input>/<folder of the manifest rel_path>/<labels.file_name>` (profile `labels` block, `location: beside_video`), read once per video.
+- The frame's label image id is `source_frame + labels.frame_id_offset` (UCLM: 1).
+- Each box's class *name* (never its file-local id) maps through the profile `category_map` and must give `arma_de_fuego`, `cuchillo` or `objeto_no_peligroso`; anything else (e.g. `sin_objeto` or an unknown name) is an error and the box is not written.
+- Boxes are scaled to the frame size when `labels.coordinate_space` is `declared_image_size` (factor frame size / size declared for that image in the file; `native` keeps them), clipped to the frame and dropped when their area is below 1 px² after clipping.
+
+Label states (`frames.csv` `label_state`):
+
+| State | Meaning |
+|---|---|
+| `positive` | Labelled video, the frame has at least one box. |
+| `empty` | Labelled video, the frame has no box (weapon not visible yet): kept as background. |
+| `negative` | No label file and the video category is `sin_objeto`: empty labels, valid. |
+| `unlabeled` | No label file and another category: label it by hand at stage 5. Reported, not an error. |
+| `missing_in_labels` | Labelled video, but the frame's image id is not in the file. Error. |
+
+Outputs in `<output-dir>/<version>/` (an existing version is not replaced without `--overwrite`; the version name is letters, digits, `.`, `_`, `-`; nothing is ever written inside `--input`):
+- `frames.csv`: `frame_id, video_id, split, category, label_state, box_count, source` (`source` is `<format>:<file_name>`, e.g. `coco:label.json`, blank without a label file).
+- `boxes.csv`: `box_id, frame_id, video_id, split, class_name, x_min, y_min, width, height, img_width, img_height, source_annotation_id, clipped`. Pixels in the extracted frame, top-left origin, 2 decimals; `box_id` is `<frame_id>_b<NN>`.
+- `meta.json`: version, profile, `created_at` (UTC ISO), the labels rule used (format, file, offset, coordinate space), input counts, label states, class counts, clipped/dropped/scaled counts, per-split counts and the error count.
+
+Summary: frames per label state, boxes per class, per split, coordinate space with scaled frames, clipped and dropped boxes, errors (the first 50 are listed on stderr).
+
+Exit codes: 0 ok; 1 label errors (`missing_in_labels`, unmapped box classes; outputs are still written); 2 unreadable or invalid inputs (missing file or column, invalid label file or profile, profile without `labels`, a kept frame whose video is not in the manifest, unsafe or existing output version).
+
+Profile `labels` block (see [profiles/README.md](profiles/README.md)):
+
+```json
+{"format": "coco", "file_name": "label.json", "location": "beside_video",
+ "frame_id_offset": 1, "coordinate_space": "declared_image_size"}
+```
+
+UCLM evidence: `image_id = source_frame + 1` on all 279 label files; each file declares the real video size (640x480 for camera C1, 1920x1080 for C2) and C2 boxes reach x+w 1918.5 / y+h 1078.5, so boxes are in the declared size, which equals the frame size (no scaling happens today; the rule keeps boxes right if frames are ever extracted at another size).
+
+| Path | Layer / responsibility |
+|---|---|
+| `domain/` | Pure rules: `labels.py` (`LabelBox`, `LabelImage`, `LabelDocument`, `resolve_class` by name), `geometry.py` (`place_box`: scale, clip, zero-area drop), `errors.py`. No I/O. |
+| `ports.py` | `LabelReader` contract (label file → `LabelDocument`, None when absent). |
+| `adapters/` | I/O: `coco_reader.py` (COCO file, classes by category name, strict bbox checks), `output_store.py` (version folder checks, atomic `frames.csv` / `boxes.csv` / `meta.json`). |
+| `application/import_labels.py` | Use case: kept frames → label states and box rows, summary lines, `meta.json` content. |
+| `cli.py`, `__main__.py` | Argument parsing, profile loading and exit codes only. |
+
+Tests mirror the layers under `tests/s05_import_labels/`.
 
 ## Legacy audits and tools (`legacy/`)
 

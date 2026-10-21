@@ -25,6 +25,7 @@ SOURCES = ("public", "own")
 RESOLUTION_STEPS = ("folder", "name_prefix")
 LABEL_FORMATS = ("coco",)
 LABEL_LOCATIONS = ("beside_video",)
+COORDINATE_SPACES = ("declared_image_size", "native")
 REQUIRED_NAME_GROUPS = ("camera", "location", "subject")
 OPTIONAL_NAME_GROUPS = ("take",)
 
@@ -72,25 +73,42 @@ def _choice(value, field: str, choices: tuple) -> str:
 
 @dataclass(frozen=True)
 class LabelsSpec:
-    """Where existing labels live: ``file_name`` next to the video, in ``format``."""
+    """Where existing labels live and how their boxes map onto extracted frames.
+
+    ``file_name`` sits next to the video, in ``format``. ``frame_id_offset``:
+    the label image id of a frame is ``source_frame + frame_id_offset``
+    (``source_frame`` is 0-based). ``coordinate_space``: ``declared_image_size``
+    means box pixels refer to the image size declared in the label file and are
+    scaled to the extracted frame size; ``native`` means they already are frame
+    pixels and are used as they are.
+    """
 
     format: str
     file_name: str
     location: str
+    frame_id_offset: int = 0
+    coordinate_space: str = "declared_image_size"
 
     @classmethod
     def from_dict(cls, data) -> "LabelsSpec":
         """Validate and build from the profile's ``labels`` object."""
-        _check_keys(data, "labels", ("format", "file_name", "location"))
+        _check_keys(data, "labels", ("format", "file_name", "location"),
+                    ("frame_id_offset", "coordinate_space"))
         return cls(
             format=_choice(data["format"], "labels.format", LABEL_FORMATS),
             file_name=_string(data["file_name"], "labels.file_name"),
             location=_choice(data["location"], "labels.location", LABEL_LOCATIONS),
+            frame_id_offset=_number(data.get("frame_id_offset", 0), "labels.frame_id_offset",
+                                    integer=True),
+            coordinate_space=_choice(data.get("coordinate_space", "declared_image_size"),
+                                     "labels.coordinate_space", COORDINATE_SPACES),
         )
 
     def to_dict(self) -> dict:
         """Return the JSON form."""
-        return {"format": self.format, "file_name": self.file_name, "location": self.location}
+        return {"format": self.format, "file_name": self.file_name, "location": self.location,
+                "frame_id_offset": self.frame_id_offset,
+                "coordinate_space": self.coordinate_space}
 
 
 @dataclass(frozen=True)
