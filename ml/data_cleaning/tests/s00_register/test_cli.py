@@ -38,16 +38,6 @@ class MainTest(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(list(rows[0].keys()), COLUMNS)
 
-    def test_license_flag_written_and_blank_by_default(self):
-        out = self.base / "m.csv"
-        self.assertEqual(self.run_main(out, "--license", "CC BY-NC 3.0"), 0)
-        with out.open(newline="") as fh:
-            self.assertEqual(next(csv.DictReader(fh))["license_or_consent"], "CC BY-NC 3.0")
-        self.assertEqual(self.run_main(out), 0)
-        with out.open(newline="") as fh:
-            row = next(csv.DictReader(fh))
-        self.assertEqual((row["license_or_consent"], row["exclusion_reason"]), ("", "missing_license"))
-
     def test_strict_passes_without_label_json(self):
         out = self.base / "m.csv"
         make_video(self.root, "No_Gun", "PAH1_C1_P1_V1_NG_1", b"b")  # no label.json

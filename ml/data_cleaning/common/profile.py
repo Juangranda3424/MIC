@@ -1,0 +1,262 @@
+"""Dataset profiles: everything dataset-specific, kept out of the stage code.
+
+A profile is a JSON file under ``ml/data_cleaning/profiles/`` (see the README
+there). ``DatasetProfile.from_dict`` validates strictly: unknown keys, missing
+keys, wrong types (a bool is never accepted as a number) and unsupported
+values raise ``ValueError`` naming the offending field.
+
+License and consent are deliberately not part of a profile: they are stated
+only in the final dataset document (dataset card), not tracked per video.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+from .categories import UNIFIED_CATEGORIES
+
+PROFILES_DIR = Path(__file__).resolve().parents[1] / "profiles"
+
+SOURCES = ("public", "own")
+RESOLUTION_STEPS = ("folder", "name_prefix")
+LABEL_FORMATS = ("coco",)
+LABEL_LOCATIONS = ("beside_video",)
+REQUIRED_NAME_GROUPS = ("camera", "location", "subject")
+OPTIONAL_NAME_GROUPS = ("take",)
+
+_TOP_REQUIRED = (
+    "name", "source", "video_extensions", "video_id_rule", "name_regex",
+    "category_map", "category_resolution", "acceptance",
+)
+_TOP_OPTIONAL = ("description", "labels", "category_case_sensitive")
+
+
+def _check_keys(data, where: str, required: tuple, optional: tuple = ()) -> None:
+    """Fail unless ``data`` is a JSON object with all required and no unknown keys."""
+    if not isinstance(data, Mapping):
+        raise ValueError(f"{where}: expected an object, got {type(data).__name__}")
+    unknown = sorted(set(data) - set(required) - set(optional))
+    if unknown:
+        raise ValueError(f"{where}: unknown key(s) {unknown}")
+    missing = [key for key in required if key not in data]
+    if missing:
+        raise ValueError(f"{where}: missing key(s) {missing}")
+
+
+def _string(value, field: str, allow_empty: bool = False) -> str:
+    """Return ``value`` when it is a string (non-empty unless allowed)."""
+    if not isinstance(value, str) or (not allow_empty and not value):
+        raise ValueError(f"{field}: expected a non-empty string, got {value!r}")
+    return value
+
+
+def _number(value, field: str, integer: bool) -> int | float:
+    """Return ``value`` when it is a non-negative int (or number); bools are rejected."""
+    kinds = (int,) if integer else (int, float)
+    if isinstance(value, bool) or not isinstance(value, kinds) or value < 0:
+        kind = "integer" if integer else "number"
+        raise ValueError(f"{field}: expected a non-negative {kind}, got {value!r}")
+    return value
+
+
+def _choice(value, field: str, choices: tuple) -> str:
+    """Return ``value`` when it is one of ``choices``."""
+    if value not in choices:
+        raise ValueError(f"{field}: expected one of {list(choices)}, got {value!r}")
+    return value
+
+
+@dataclass(frozen=True)
+class LabelsSpec:
+    """Where existing labels live: ``file_name`` next to the video, in ``format``."""
+
+    format: str
+    file_name: str
+    location: str
+
+    @classmethod
+    def from_dict(cls, data) -> "LabelsSpec":
+        """Validate and build from the profile's ``labels`` object."""
+        _check_keys(data, "labels", ("format", "file_name", "location"))
+        return cls(
+            format=_choice(data["format"], "labels.format", LABEL_FORMATS),
+            file_name=_string(data["file_name"], "labels.file_name"),
+            location=_choice(data["location"], "labels.location", LABEL_LOCATIONS),
+        )
+
+    def to_dict(self) -> dict:
+        """Return the JSON form."""
+        return {"format": self.format, "file_name": self.file_name, "location": self.location}
+
+
+@dataclass(frozen=True)
+class Acceptance:
+    """Video-level acceptance minimums (resolution in pixels, frame rate in fps)."""
+
+    min_width: int
+    min_height: int
+    min_fps: int | float
+
+    @classmethod
+    def from_dict(cls, data) -> "Acceptance":
+        """Validate and build from the profile's ``acceptance`` object."""
+        _check_keys(data, "acceptance", ("min_width", "min_height", "min_fps"))
+        return cls(
+            min_width=_number(data["min_width"], "acceptance.min_width", integer=True),
+            min_height=_number(data["min_height"], "acceptance.min_height", integer=True),
+            min_fps=_number(data["min_fps"], "acceptance.min_fps", integer=False),
+        )
+
+    def to_dict(self) -> dict:
+        """Return the JSON form."""
+        return {"min_width": self.min_width, "min_height": self.min_height, "min_fps": self.min_fps}
+
+
+def _extensions(value) -> tuple[str, ...]:
+    """Validate ``video_extensions``: a non-empty list of lowercase ``.ext`` strings."""
+    if not isinstance(value, list) or not value:
+        raise ValueError(f"video_extensions: expected a non-empty list, got {value!r}")
+    for ext in value:
+        if not isinstance(ext, str) or not re.fullmatch(r"\.[a-z0-9]+", ext):
+            raise ValueError(f"video_extensions: {ext!r} must be lowercase and start with '.'")
+    return tuple(value)
+
+
+def _name_regex(value) -> str:
+    """Validate ``name_regex``: compiles, has camera/location/subject, optional take only."""
+    pattern = _string(value, "name_regex")
+    try:
+        groups = set(re.compile(pattern).groupindex)
+    except re.error as exc:
+        raise ValueError(f"name_regex: invalid regex ({exc})") from exc
+    missing = [g for g in REQUIRED_NAME_GROUPS if g not in groups]
+    if missing:
+        raise ValueError(f"name_regex: missing named group(s) {missing}")
+    extra = sorted(groups - set(REQUIRED_NAME_GROUPS) - set(OPTIONAL_NAME_GROUPS))
+    if extra:
+        raise ValueError(f"name_regex: unsupported named group(s) {extra}")
+    return pattern
+
+
+def _category_map(value, case_sensitive: bool) -> dict[str, str]:
+    """Validate ``category_map``: source label → unified category, unique keys."""
+    if not isinstance(value, Mapping) or not value:
+        raise ValueError(f"category_map: expected a non-empty object, got {value!r}")
+    folded: dict[str, str] = {}
+    for raw, unified in value.items():
+        _string(raw, "category_map key")
+        if unified not in UNIFIED_CATEGORIES:
+            raise ValueError(
+                f"category_map[{raw!r}]: {unified!r} is not a unified category "
+                f"{sorted(UNIFIED_CATEGORIES)}"
+            )
+        key = raw if case_sensitive else raw.casefold()
+        if key in folded and folded[key] != unified:
+            raise ValueError(f"category_map: {raw!r} collides with another key when case-insensitive")
+        folded[key] = unified
+    return dict(value)
+
+
+def _resolution(value) -> tuple[str, ...]:
+    """Validate ``category_resolution``: non-empty, ordered, no repeats."""
+    if not isinstance(value, list) or not value or len(set(value)) != len(value):
+        raise ValueError(f"category_resolution: expected a non-empty list without repeats, got {value!r}")
+    for step in value:
+        _choice(step, "category_resolution", RESOLUTION_STEPS)
+    return tuple(value)
+
+
+@dataclass(frozen=True)
+class DatasetProfile:
+    """Validated dataset profile (see ``profiles/README.md`` for each field)."""
+
+    name: str
+    description: str
+    source: str
+    video_extensions: tuple[str, ...]
+    generic_file_stem: str
+    name_regex: str
+    category_map: dict[str, str]
+    category_resolution: tuple[str, ...]
+    category_case_sensitive: bool
+    labels: LabelsSpec | None
+    acceptance: Acceptance
+
+    @classmethod
+    def from_dict(cls, data) -> "DatasetProfile":
+        """Validate a parsed profile JSON object.
+
+        Raises:
+            ValueError: unknown or missing keys, wrong types or unsupported values.
+        """
+        _check_keys(data, "top level", _TOP_REQUIRED, _TOP_OPTIONAL)
+        _check_keys(data["video_id_rule"], "video_id_rule", ("generic_file_stem",))
+        case_sensitive = data.get("category_case_sensitive", True)
+        if not isinstance(case_sensitive, bool):
+            raise ValueError(f"category_case_sensitive: expected true/false, got {case_sensitive!r}")
+        labels = data.get("labels")
+        return cls(
+            name=_string(data["name"], "name"),
+            description=_string(data.get("description", ""), "description", allow_empty=True),
+            source=_choice(data["source"], "source", SOURCES),
+            video_extensions=_extensions(data["video_extensions"]),
+            generic_file_stem=_string(data["video_id_rule"]["generic_file_stem"],
+                                      "video_id_rule.generic_file_stem"),
+            name_regex=_name_regex(data["name_regex"]),
+            category_map=_category_map(data["category_map"], case_sensitive),
+            category_resolution=_resolution(data["category_resolution"]),
+            category_case_sensitive=case_sensitive,
+            labels=None if labels is None else LabelsSpec.from_dict(labels),
+            acceptance=Acceptance.from_dict(data["acceptance"]),
+        )
+
+    def to_dict(self) -> dict:
+        """Return the JSON form (``from_dict(p.to_dict()) == p``)."""
+        return {
+            "name": self.name,
+            "description": self.description,
+            "source": self.source,
+            "video_extensions": list(self.video_extensions),
+            "video_id_rule": {"generic_file_stem": self.generic_file_stem},
+            "name_regex": self.name_regex,
+            "category_map": dict(self.category_map),
+            "category_resolution": list(self.category_resolution),
+            "category_case_sensitive": self.category_case_sensitive,
+            "labels": None if self.labels is None else self.labels.to_dict(),
+            "acceptance": self.acceptance.to_dict(),
+        }
+
+
+def _profile_path(name_or_path: str | Path) -> Path:
+    """Map a bare profile name to ``PROFILES_DIR/<name>.json``; keep paths as given."""
+    text = str(name_or_path)
+    if isinstance(name_or_path, Path) or text.endswith(".json") or "/" in text or "\\" in text:
+        return Path(name_or_path)
+    path = PROFILES_DIR / f"{text}.json"
+    if not path.is_file():
+        available = sorted(p.stem for p in PROFILES_DIR.glob("*.json"))
+        raise ValueError(f"unknown profile {text!r}; available: {available}")
+    return path
+
+
+def load_profile(name_or_path: str | Path) -> DatasetProfile:
+    """Load and validate a profile by bare name (``"uclm"``) or path to a ``.json`` file.
+
+    Raises:
+        ValueError: unknown name, unreadable file, invalid JSON or invalid profile.
+    """
+    path = _profile_path(name_or_path)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise ValueError(f"cannot read profile {path}: {exc}") from exc
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"profile {path} is not valid JSON: {exc}") from exc
+    try:
+        return DatasetProfile.from_dict(data)
+    except ValueError as exc:
+        raise ValueError(f"invalid profile {path}: {exc}") from exc

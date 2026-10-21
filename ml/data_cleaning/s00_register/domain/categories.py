@@ -1,19 +1,30 @@
-"""Domain: unified model categories (PROC-01 "Clases del modelo") as pure rules.
+"""Domain: map raw dataset labels to the unified model categories (pure rules).
 
-Every dataset class label and every own-recording name code maps to one of
-four unified categories. ``sin_objeto`` is the negative class and needs no
-bounding-box annotations; the other three do.
+The unified categories themselves live in ``ml.data_cleaning.common.categories``
+and are re-exported here. Which raw labels map to them, and where the raw label
+is read from (top-level folder or name prefix), comes from the dataset profile;
+the defaults below are the built-in map used when no profile is given (UCLM
+class folders plus own-recording name codes).
 """
 
 from __future__ import annotations
 
-ARMA_DE_FUEGO = "arma_de_fuego"
-CUCHILLO = "cuchillo"
-OBJETO_NO_PELIGROSO = "objeto_no_peligroso"
-SIN_OBJETO = "sin_objeto"
+from collections.abc import Mapping, Sequence
 
-UNIFIED_CATEGORIES = frozenset({ARMA_DE_FUEGO, CUCHILLO, OBJETO_NO_PELIGROSO, SIN_OBJETO})
-LABELED_CATEGORIES = frozenset({ARMA_DE_FUEGO, CUCHILLO, OBJETO_NO_PELIGROSO})
+from ...common.categories import (
+    ARMA_DE_FUEGO,
+    CUCHILLO,
+    LABELED_CATEGORIES,
+    OBJETO_NO_PELIGROSO,
+    SIN_OBJETO,
+    UNIFIED_CATEGORIES,
+)
+
+__all__ = [
+    "ARMA_DE_FUEGO", "CUCHILLO", "DEFAULT_RESOLUTION", "LABELED_CATEGORIES",
+    "OBJETO_NO_PELIGROSO", "SIN_OBJETO", "SOURCE_CATEGORY_MAP", "UNIFIED_CATEGORIES",
+    "name_prefix", "resolve_category", "unify_category",
+]
 
 SOURCE_CATEGORY_MAP: dict[str, str] = {
     # Public dataset class labels (UCLM, Mock Attack).
@@ -28,19 +39,29 @@ SOURCE_CATEGORY_MAP: dict[str, str] = {
     "ONP": OBJETO_NO_PELIGROSO,
     "SO": SIN_OBJETO,
 }
+DEFAULT_RESOLUTION = ("folder", "name_prefix")
 
 
-def unify_category(raw: str | None) -> str:
+def unify_category(
+    raw: str | None, category_map: Mapping[str, str] = SOURCE_CATEGORY_MAP,
+    case_sensitive: bool = True,
+) -> str:
     """Map a raw class label or name code to its unified category.
 
     Args:
         raw: Dataset class label (e.g. ``"Handgun"``) or own-recording code
-            (e.g. ``"AF"``); matching is case-sensitive.
+            (e.g. ``"AF"``).
+        category_map: Raw label → unified category (from the profile).
+        case_sensitive: When False, labels are compared case-insensitively.
 
     Returns:
         One of ``UNIFIED_CATEGORIES``, or ``""`` when the label is unknown.
     """
-    return SOURCE_CATEGORY_MAP.get(raw or "", "")
+    raw = raw or ""
+    if case_sensitive:
+        return category_map.get(raw, "")
+    folded = raw.casefold()
+    return next((v for k, v in category_map.items() if k.casefold() == folded), "")
 
 
 def name_prefix(video_id: str) -> str:
@@ -49,24 +70,32 @@ def name_prefix(video_id: str) -> str:
     return prefix if sep else ""
 
 
-def resolve_category(folder: str, video_id: str) -> tuple[str, str]:
+def resolve_category(
+    folder: str, video_id: str, category_map: Mapping[str, str] = SOURCE_CATEGORY_MAP,
+    resolution: Sequence[str] = DEFAULT_RESOLUTION, case_sensitive: bool = True,
+) -> tuple[str, str]:
     """Resolve the raw and unified category of one video.
 
-    The top-level folder is tried first; when it does not map, the video id
-    prefix (own recordings such as ``AF_C01_P003_V02_T004``) is tried.
+    The candidates are tried in ``resolution`` order: ``"folder"`` is the
+    top-level folder under the input root and ``"name_prefix"`` the video id
+    part before the first ``_`` (own recordings such as ``AF_C01_P003_V02_T004``).
 
     Args:
         folder: Top-level folder under the input root (blank for flat layouts).
         video_id: Video identifier (folder name or file stem).
+        category_map: Raw label → unified category (from the profile).
+        resolution: Ordered candidates, a subset of ``("folder", "name_prefix")``.
+        case_sensitive: When False, labels are compared case-insensitively.
 
     Returns:
         ``(source_category, category)``. When nothing maps, ``category`` is
-        ``""`` and ``source_category`` keeps the folder (or the prefix when
-        there is no folder) for traceability.
+        ``""`` and ``source_category`` keeps the first non-blank candidate
+        for traceability.
     """
-    prefix = name_prefix(video_id)
-    for raw in (folder, prefix):
-        unified = unify_category(raw)
+    values = {"folder": folder, "name_prefix": name_prefix(video_id)}
+    candidates = [values[step] for step in resolution]
+    for raw in candidates:
+        unified = unify_category(raw, category_map, case_sensitive)
         if unified:
             return raw, unified
-    return (folder or prefix), ""
+    return next((raw for raw in candidates if raw), ""), ""

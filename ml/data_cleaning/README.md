@@ -18,33 +18,41 @@ ml/data_cleaning/
 ├── s07_quality/         (planned) quality metrics and HTML report
 ├── s08_materialize/     (planned) train/val/test from index + labels
 ├── s10_export/          (planned) YOLO export, data.yaml, dataset card
-├── profiles/            (planned) per-dataset JSON profiles
-├── common/              (planned) code shared by stages
+├── profiles/            per-dataset JSON profiles (see profiles/README.md)
+├── common/              code shared by stages (unified categories, profile loader)
 ├── run.py               (planned) run stages X..Y with one command
 ├── legacy/              standalone scripts for the old weapons_yolo dataset
 └── tests/               mirrors the stage folders
 ```
 
+## Dataset profiles
+
+Everything dataset-specific lives in a JSON profile under `profiles/`: video extensions, how the video id is built, the name regex (camera, location, subject, optional take), the raw-label → unified-category map and where the raw label is read from (folder and/or name prefix), the label file beside each video, and the acceptance minimums (resolution, fps). A new dataset only needs a new profile when its layout fits these conventions.
+
+Select one with `--profile <name>` (a file in `profiles/`) or `--profile path/to/file.json`; the default is `uclm`. Shipped: `uclm`, `own_recordings`. Fields and how to add a dataset: [profiles/README.md](profiles/README.md).
+
+License and consent are not tracked per video: they are stated only in the final dataset document (dataset card).
+
 ## Pipeline stages
 
 | Module | Purpose |
 |---|---|
-| `s00_register/` (stage 0) | Build `manifest.csv` from videos (ffprobe fps/resolution/duration/codec, sha256, camera/location/subject, unified `category` plus raw `source_category`, `license_or_consent`) with per-video `status` (accepted/pending_label/excluded) and `exclusion_reason`. |
+| `s00_register/` (stage 0) | Build `manifest.csv` from videos (ffprobe fps/resolution/duration/codec, sha256, camera/location/subject/take, unified `category` plus raw `source_category`) with per-video `status` (accepted/pending_label/excluded) and `exclusion_reason`. |
 | `s00_split/` (stage 0) | Assign every video to train/val/test by group and freeze the test set. |
 | `s01_extract/` (stage 1) | Sample frames from every split video with ffmpeg, compute technical metrics per frame and write `frames_index.csv`. Flag, don't delete: blurry/dark/saturated frames are kept with flags; only black, frozen or corrupt frames are marked discarded. `s01_extract/calibrate` fits the flag thresholds from frames judged by hand. |
 
-Run: `python -m ml.data_cleaning.s00_register --input <videos root> --output <manifest.csv> --license "CC BY-NC 3.0"`
-(`--license` and `--environment` apply to every row of the run; a blank license excludes the row with `missing_license`.)
+Run: `python -m ml.data_cleaning.s00_register --input <videos root> --output <manifest.csv> [--profile uclm]`
+(`--environment` applies to every row of the run; `--source` and `--name-regex` override the profile.)
 
 ### `s00_register/` layout
 
 | Path | Layer / responsibility |
 |---|---|
-| `domain/` | Pure rules: `categories.py` (unified categories `arma_de_fuego`/`cuchillo`/`objeto_no_peligroso`/`sin_objeto`, source-label and name-code mapping), `naming.py` (name regex), `criteria.py` (thresholds, `evaluate_row`), `video_record.py` (`VideoRecord`, `COLUMNS`). No I/O. |
+| `domain/` | Pure rules: `categories.py` (raw label → unified category, resolution order; the categories themselves live in `common/categories.py`), `naming.py` (name regex, take), `criteria.py` (`evaluate_row` with the profile minimums), `video_record.py` (`VideoRecord`, `COLUMNS`). No I/O; profile values arrive as arguments. |
 | `ports.py` | `VideoProbe` / `ProbeResult` contracts. |
-| `adapters/` | I/O: `ffprobe_probe.py`, `filesystem.py` (scan, sha256, label.json), `csv_manifest.py`. |
-| `application/build_manifest.py` | Use case: scan → probe → dedup → status, plus summary lines. |
-| `cli.py`, `__main__.py` | Argument parsing and exit codes only. |
+| `adapters/` | I/O: `ffprobe_probe.py`, `filesystem.py` (scan by extension, sha256, video id, label file), `csv_manifest.py`. |
+| `application/build_manifest.py` | Use case: scan → probe → dedup → status driven by a `DatasetProfile`, plus summary lines. |
+| `cli.py`, `__main__.py` | Argument parsing, profile loading (`--profile`) and exit codes only. |
 
 Tests mirror the layers under `tests/s00_register/`.
 

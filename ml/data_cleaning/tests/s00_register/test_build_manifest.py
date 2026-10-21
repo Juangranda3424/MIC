@@ -21,7 +21,6 @@ class _TmpRootCase(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
 
     def build(self, probe=fake_probe, **kwargs):
-        kwargs.setdefault("license_or_consent", "CC BY-NC 3.0")
         return build_manifest(self.root, "public", DEFAULT_NAME_REGEX, probe=probe, **kwargs)
 
 
@@ -79,19 +78,6 @@ class BuildManifestTest(_TmpRootCase):
         rows, _ = self.build(environment="interior")
         self.assertEqual({r["environment"] for r in rows}, {"interior"})
         self.assertEqual({r["environment"] for r in self.build()[0]}, {""})
-
-    def test_license_applied_to_every_row(self):
-        make_video(self.root, "Handgun", "PAH1_C1_P1_V1_HB_1", b"a", "x")
-        make_video(self.root, "No_Gun", "PAH1_C1_P2_V1_NG_1", b"b")
-        rows, _ = self.build(license_or_consent="CC BY-NC 3.0")
-        self.assertEqual({r["license_or_consent"] for r in rows}, {"CC BY-NC 3.0"})
-        self.assertEqual({r["status"] for r in rows}, {"accepted"})
-
-    def test_blank_license_excludes_rows(self):
-        make_video(self.root, "No_Gun", "PAH1_C1_P2_V1_NG_1", b"b")
-        row = self.build(license_or_consent="")[0][0]
-        self.assertEqual(row["license_or_consent"], "")
-        self.assertEqual((row["status"], row["exclusion_reason"]), ("excluded", "missing_license"))
 
     def test_columns_fixed(self):
         make_video(self.root, "No_Gun", "PAH1_C1_P1_V1_NG_1", b"x")
