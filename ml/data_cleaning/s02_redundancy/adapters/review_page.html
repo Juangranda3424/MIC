@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Redundancy review</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --border: #d9d9d4;
+    --accent: #2f6fdf; --same: #2e8b57; --different: #c0612b; --error: #c62828; --chip: #ebebe6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615; --panel: #212120; --text: #ececea; --muted: #a2a29c; --border: #3a3a37;
+      --accent: #78a6ff; --same: #5cc48a; --different: #f0935a; --error: #ff6b6b; --chip: #2c2c2a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline;
+           padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--panel); }
+  h1 { font-size: 17px; margin: 0; }
+  #progress { font-variant-numeric: tabular-nums; }
+  #status { margin-left: auto; font-size: 13px; color: var(--muted); min-height: 1.4em; }
+  #status.ok { color: var(--same); }
+  #status.err { color: var(--error); }
+  main { max-width: 1400px; margin: 0 auto; padding: 16px; }
+  .viewer { background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+            padding: 12px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 700px) { .pair { grid-template-columns: 1fr; } }
+  figure { margin: 0; }
+  figcaption { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  figcaption code { color: var(--text); user-select: all; }
+  .image-box { display: flex; justify-content: center; align-items: center; background: #000;
+               border-radius: 4px; min-height: 200px; }
+  .image-box img { max-width: 100%; max-height: 62vh; display: block; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 10px 0; }
+  #current { font-weight: 600; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; }
+  button { font: inherit; padding: 8px 14px; border-radius: 6px; cursor: pointer;
+           border: 1px solid var(--border); background: var(--chip); color: var(--text); }
+  button:hover { border-color: var(--accent); }
+  button.on.same { background: var(--same); border-color: var(--same); color: #fff; }
+  button.on.different { background: var(--different); border-color: var(--different); color: #fff; }
+  kbd { font-size: 11px; opacity: .75; margin-left: 4px; }
+  .spacer { flex: 1; }
+  .help { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+  #strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 4px;
+           margin-top: 16px; }
+  #strip button { padding: 4px 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+  #strip button.judged-same { background: var(--same); color: #fff; border-color: var(--same); }
+  #strip button.judged-different { background: var(--different); color: #fff;
+                                   border-color: var(--different); }
+  #strip button.current { outline: 2px solid var(--accent); outline-offset: 1px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Redundancy review</h1>
+  <span id="progress">loading…</span>
+  <span id="status" role="status" aria-live="polite"></span>
+</header>
+<main>
+  <section class="viewer">
+    <div class="pair">
+      <figure>
+        <figcaption>Marked redundant: <code id="frame-id"></code></figcaption>
+        <div class="image-box"><img id="frame" alt=""></div>
+      </figure>
+      <figure>
+        <figcaption>Representative (kept): <code id="rep-id"></code></figcaption>
+        <div class="image-box"><img id="rep" alt=""></div>
+      </figure>
+    </div>
+    <div class="meta">
+      <span id="position"></span>
+      <span id="video"></span>
+      <span>judgment: <span id="current"></span></span>
+    </div>
+    <div class="controls">
+      <button data-label="same" class="same">Same<kbd>1</kbd></button>
+      <button data-label="different" class="different">Different<kbd>2</kbd></button>
+      <button id="clear">Clear<kbd>0</kbd></button>
+      <span class="spacer"></span>
+      <button id="prev">← Prev</button>
+      <button id="next">Next →</button>
+      <button id="next-unjudged">Next unjudged<kbd>N</kbd></button>
+    </div>
+    <p class="help">Same: dropping the left frame loses nothing. Different: the left frame
+      shows something the representative does not (pose, object, person). A judgment jumps to
+      the next pair and is saved to redundancy_review.csv right away.</p>
+  </section>
+  <nav id="strip" aria-label="Pairs"></nav>
+</main>
+<script>
+"use strict";
+const KEYS = { "1": "same", "2": "different" };
+let pairs = [];
+let index = 0;
+let queue = Promise.resolve();  // saves run one after another, in click order
+
+const $ = (id) => document.getElementById(id);
+const imageUrl = (frameId) => "/images/" + encodeURIComponent(frameId);
+
+function setStatus(text, kind) {
+  const el = $("status");
+  el.textContent = text;
+  el.className = kind || "";
+}
+
+function setImage(img, frameId) {
+  const src = imageUrl(frameId);
+  if (img.getAttribute("src") !== src) { img.src = src; img.alt = frameId; }
+}
+
+function render() {
+  const pair = pairs[index];
+  if (!pair) return;
+  const judged = pairs.filter((p) => p.judgment).length;
+  $("progress").textContent = `${judged} / ${pairs.length} judged`;
+  $("position").textContent = `${pair.pair_id} (#${index + 1})`;
+  $("video").textContent = pair.video_id;
+  $("frame-id").textContent = pair.frame_id;
+  $("rep-id").textContent = pair.representative_frame_id;
+  $("current").textContent = pair.judgment || "—";
+  setImage($("frame"), pair.frame_id);
+  setImage($("rep"), pair.representative_frame_id);
+  document.querySelectorAll(".controls button[data-label]").forEach((btn) => {
+    btn.classList.toggle("on", pair.judgment === btn.dataset.label);
+  });
+  document.querySelectorAll("#strip button").forEach((btn, i) => {
+    const j = pairs[i].judgment;
+    btn.className = j ? `judged-${j}` : "";
+    btn.classList.toggle("current", i === index);
+    btn.title = `${pairs[i].pair_id}: ${j || "unjudged"}`;
+  });
+  const next = pairs[index + 1];  // preload so moving forward feels instant
+  if (next) {
+    new Image().src = imageUrl(next.frame_id);
+    new Image().src = imageUrl(next.representative_frame_id);
+  }
+}
+
+function go(i) {
+  index = Math.max(0, Math.min(pairs.length - 1, i));
+  render();
+}
+
+function nextUnjudged() {
+  for (let step = 1; step <= pairs.length; step++) {
+    const i = (index + step) % pairs.length;
+    if (!pairs[i].judgment) return go(i);
+  }
+  setStatus("All pairs are judged.", "ok");
+}
+
+function save(pair, judgment) {
+  // Optimistic update; the server value wins.
+  pair.judgment = judgment;
+  render();
+  queue = queue.then(async () => {
+    setStatus(`Saving ${pair.pair_id}…`);
+    try {
+      const resp = await fetch("/api/judgment", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pair_id: pair.pair_id, judgment }),
+      });
+      const body = await resp.json();
+      if (!resp.ok) throw new Error(body.error || resp.statusText);
+      pair.judgment = body.judgment;
+      setStatus(`Saved ${pair.pair_id}: ${body.judgment || "cleared"}`, "ok");
+    } catch (err) {
+      setStatus(`Not saved (${pair.pair_id}): ${err.message}`, "err");
+      await resync();
+    }
+    render();
+  });
+  return queue;
+}
+
+async function resync() {
+  // After a failed save, show what the CSV really holds.
+  try {
+    const resp = await fetch("/api/items");
+    if (!resp.ok) return;
+    const saved = new Map((await resp.json()).map((p) => [p.pair_id, p.judgment]));
+    pairs.forEach((p) => { if (saved.has(p.pair_id)) p.judgment = saved.get(p.pair_id); });
+  } catch (_) { /* server gone: keep the error message */ }
+}
+
+function choose(label) {
+  save(pairs[index], label);
+  go(index + 1);
+}
+
+document.querySelectorAll(".controls button[data-label]").forEach((btn) => {
+  btn.addEventListener("click", () => choose(btn.dataset.label));
+});
+$("clear").addEventListener("click", () => save(pairs[index], ""));
+$("prev").addEventListener("click", () => go(index - 1));
+$("next").addEventListener("click", () => go(index + 1));
+$("next-unjudged").addEventListener("click", nextUnjudged);
+
+document.addEventListener("keydown", (event) => {
+  if (event.ctrlKey || event.metaKey || event.altKey || !pairs.length) return;
+  if (KEYS[event.key]) choose(KEYS[event.key]);
+  else if (event.key === "0") save(pairs[index], "");
+  else if (event.key === "ArrowLeft") go(index - 1);
+  else if (event.key === "ArrowRight") go(index + 1);
+  else if (event.key === "n" || event.key === "N") nextUnjudged();
+  else return;
+  event.preventDefault();
+});
+
+async function load() {
+  try {
+    const resp = await fetch("/api/items");
+    if (!resp.ok) throw new Error(resp.statusText);
+    pairs = await resp.json();
+  } catch (err) {
+    setStatus(`Could not load pairs: ${err.message}`, "err");
+    return;
+  }
+  if (!pairs.length) { $("progress").textContent = "the review is empty"; return; }
+  const strip = $("strip");
+  pairs.forEach((_, i) => {
+    const btn = document.createElement("button");
+    btn.textContent = i + 1;
+    btn.addEventListener("click", () => go(i));
+    strip.appendChild(btn);
+  });
+  const first = pairs.findIndex((p) => !p.judgment);
+  go(first === -1 ? 0 : first);
+}
+
+load();
+</script>
+</body>
+</html>

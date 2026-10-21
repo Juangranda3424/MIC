@@ -13,13 +13,13 @@ ml/data_cleaning/
 ├── s00_register/        stage 0: video manifest
 ├── s00_split/           stage 0: partition by group and test freeze
 ├── s01_extract/         stage 1: frames, technical flags, threshold calibration
-├── s02_redundancy/      (planned) near-duplicate groups per video
+├── s02_redundancy/      stage 2: near-duplicate groups per video, over-pruning review
 ├── s05_import_labels/   (planned) existing labels → per-frame label table
 ├── s07_quality/         (planned) quality metrics and HTML report
 ├── s08_materialize/     (planned) train/val/test from index + labels
 ├── s10_export/          (planned) YOLO export, data.yaml, dataset card
 ├── profiles/            per-dataset JSON profiles (see profiles/README.md)
-├── common/              code shared by stages (unified categories, profile loader)
+├── common/              code shared by stages (categories, profile loader, CSV, splits, review server)
 ├── run.py               (planned) run stages X..Y with one command
 ├── legacy/              standalone scripts for the old weapons_yolo dataset
 └── tests/               mirrors the stage folders
@@ -40,6 +40,7 @@ License and consent are not tracked per video: they are stated only in the final
 | `s00_register/` (stage 0) | Build `manifest.csv` from videos (ffprobe fps/resolution/duration/codec, sha256, camera/location/subject/take, unified `category` plus raw `source_category`) with per-video `status` (accepted/pending_label/excluded) and `exclusion_reason`. |
 | `s00_split/` (stage 0) | Assign every video to train/val/test by group and freeze the test set. |
 | `s01_extract/` (stage 1) | Sample frames from every split video with ffmpeg, compute technical metrics per frame and write `frames_index.csv`. Flag, don't delete: blurry/dark/saturated frames are kept with flags; only black, frozen or corrupt frames are marked discarded. `s01_extract/calibrate` fits the flag thresholds from frames judged by hand. |
+| `s02_redundancy/` (stage 2) | Group near-identical frames within each video (pHash + thumbnail MSE) and mark all but the sharpest as `redundant`, except inside event windows. Report-only by default (`apply: false`); `s02_redundancy.review` measures over-pruning on 30 pairs judged by hand. |
 
 Run: `python -m ml.data_cleaning.s00_register --input <videos root> --output <manifest.csv> [--profile uclm]`
 (`--environment` applies to every row of the run; `--source` and `--name-regex` override the profile.)
@@ -140,6 +141,50 @@ Calibration of the flag thresholds (`python -m ml.data_cleaning.s01_extract.cali
 | `cli.py`, `__main__.py`, `calibrate/` | Argument parsing and exit codes only. |
 
 Tests mirror the layers under `tests/s01_extract/`.
+
+### `s02_redundancy/` (stage 2: near-duplicates per video)
+
+Fixed cameras sampled at 2 fps produce runs of near-identical frames. This stage groups them within each video and keeps one per group, so they do not dominate training. Flag, don't delete: it only writes decisions; no file is removed.
+
+Run: `python -m ml.data_cleaning.s02_redundancy [--index ml/datasets/interim/frames_index.csv] [--frames-dir ml/datasets/interim/frames] [--config ml/data_cleaning/s02_redundancy/config/redundancy_config.json] [--event-windows ml/datasets/interim/event_windows.csv] [--output ml/datasets/interim/redundancy_index.csv]`
+
+Rule (per video, frames with status `kept` only, in `source_frame` order): a frame joins the current group when its pHash Hamming distance to the group representative is `<= max_hamming` AND the MSE between their gray thumbnails is `<= max_mse`; otherwise it starts a new group (a scene that comes back later is a new group). The representative is the sharpest member (`sharpness` from the frames index; ties: the earliest); every other member is `redundant` with reason `near_duplicate`.
+- pHash: 64 bits, DCT of the frame downscaled to 32x32, 8x8 lowest frequencies above their median. Thumbnail MSE: gray 0..255 scale on `thumb_size` x `thumb_size`.
+- Event windows: optional CSV `video_id,start_s,end_s` (`--event-windows`, or `ml/datasets/interim/event_windows.csv` when it exists). Frames whose `t_s` falls inside a window (bounds inclusive) are never redundant: the weapon is small and the gesture brief. UCLM has none, so nothing is protected and the summary says so.
+- An unreadable frame is reported, stays alone in its own group and makes the run exit 1 (the index is still written).
+
+Output `redundancy_index.csv`, one row per kept frame: `frame_id, video_id, split, group_id, representative_frame_id, is_representative, hamming_to_rep, mse_to_rep, in_event_window, redundant, reason, selected`. Booleans are `true`/`false`; `group_id` is `<video_id>_g<NNNN>`; distances are to the final representative.
+
+Summary: frames, groups and redundant count/% overall and per split, the 10 videos with the highest redundant share, event-window status and whether `apply` is on.
+
+Config (`s02_redundancy/config/redundancy_config.json`):
+
+```json
+{"max_hamming": 4, "max_mse": 25.0, "thumb_size": 128, "apply": false}
+```
+
+The thresholds come from `legacy/audit_duplicates.py` (Hamming 4; MSE on 128x128 gray: < 5 practically the same frame, 5..25 compression noise or minimal motion, > 25 similar in structure only). Validation is strict: unknown keys, booleans as numbers, `max_hamming` outside 0..64, negative `max_mse`, `thumb_size` outside 8..1024 or a non-boolean `apply` exit 1.
+
+Report-only vs apply: with `apply: false` (default) every row keeps `selected=true` and downstream stages use every frame; the `redundant` column is only a measurement. The flow says measure before deciding, because over-pruning removes rare cases. Switch `apply` to `true` (then `selected=false` on redundant rows) only after the review below shows an acceptable over-pruning rate, re-run the stage and commit the config.
+
+Exit codes: 0 ok; 1 an unreadable frame or a config rule broke; 2 unreadable or invalid inputs (missing file or column, bad JSON, invalid event windows).
+
+Over-pruning review (`python -m ml.data_cleaning.s02_redundancy.review`, same shape as `s01_extract.calibrate`):
+1. `sample [--size 30] [--seed 42] [--splits train,val] [--index ml/datasets/interim/redundancy_index.csv] [--output ml/datasets/interim/redundancy_review.csv] [--overwrite]`: draws redundant frames, train and val only by default (an unknown split exits 2). Writes `pair_id, frame_id, representative_frame_id, video_id, split, judgment` with an empty `judgment`. A review that already holds a judgment is not replaced without `--overwrite` (exit 2).
+2. `serve [--frames-index ml/datasets/interim/frames_index.csv] [--frames-dir ml/datasets/interim/frames] [--port 8765] [--no-browser]`: local page on `127.0.0.1` only, the redundant frame beside its representative. Keys: `1` same (dropping it loses nothing), `2` different (it shows something the representative does not), `0` clear, `←`/`→` navigate, `N` next unjudged. Each judgment is saved to the CSV right away (atomic write). Ctrl+C stops it; re-run to resume.
+3. `report`: over-pruning rate = pairs judged `different` / judged pairs. Invalid judgments exit 1 listing the pair ids.
+
+| Path | Layer / responsibility |
+|---|---|
+| `domain/` | Pure rules: `phash.py` (DCT pHash, Hamming, thumbnail MSE), `grouping.py` (`FrameFeatures`, `group_frames`, `in_windows`), `config.py` (`RedundancyConfig`, validation), `review.py` (seeded pair sample, judgments, over-pruning report), `errors.py`. No I/O. |
+| `ports.py` | `FeatureLoader` contract (pHash input + thumbnail per frame). |
+| `adapters/` | I/O: `image_features.py` (Pillow), `json_config.py`, `event_windows.py`, `review_server.py` (pair store on top of `common/review_server.py`) + `review_page.html`. |
+| `application/` | Use cases: `find_redundancy.py` (per-video grouping → index rows, summary), `review.py` (page items, report lines). |
+| `cli.py`, `__main__.py`, `review/` | Argument parsing and exit codes only. |
+
+Shared in `common/`: `csv_io.py` (required columns, atomic write), `splits.py` (split list parsing), `review_server.py` (localhost review server: page, items, images confined to the frames dir, judgment POST). `s01_extract` still has its own copies; it can move to these later.
+
+Tests mirror the layers under `tests/s02_redundancy/`.
 
 ## Legacy audits and tools (`legacy/`)
 
