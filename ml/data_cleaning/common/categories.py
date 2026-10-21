@@ -14,3 +14,23 @@ SIN_OBJETO = "sin_objeto"
 
 UNIFIED_CATEGORIES = frozenset({ARMA_DE_FUEGO, CUCHILLO, OBJETO_NO_PELIGROSO, SIN_OBJETO})
 LABELED_CATEGORIES = frozenset({ARMA_DE_FUEGO, CUCHILLO, OBJETO_NO_PELIGROSO})
+
+DETECTION_CLASSES = (ARMA_DE_FUEGO, CUCHILLO, OBJETO_NO_PELIGROSO)
+"""Detection classes in model order (PROC-01): the index is the YOLO class id.
+
+Single source of truth for the materialized labels and the export ``data.yaml``.
+``sin_objeto`` has no id: its frames get an empty label file.
+"""
+
+
+def detection_class_id(name: str) -> int:
+    """Return the YOLO class id of a detection class.
+
+    Raises:
+        ValueError: ``name`` is not a detection class (``sin_objeto`` included).
+    """
+    try:
+        return DETECTION_CLASSES.index(name)
+    except ValueError:
+        raise ValueError(f"not a detection class: {name!r} "
+                         f"(expected one of {', '.join(DETECTION_CLASSES)})") from None
