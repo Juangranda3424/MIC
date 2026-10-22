@@ -59,5 +59,7 @@ Strategy: ask-on-risk; forecast well over 400 lines. Chain strategy: stacked-to-
 
 - Pre-PR fix (2026-10-22, branch `feat/curation-08-run`): `pipelines/uclm.json` held an absolute local path. `raw_input` is now repo-relative `ml/datasets/raw/Gun_Action_Recognition_Dataset` (git-ignored) and `run --raw-input DIR` overrides it for one run (also replaces the `own_recordings` placeholder); `load_pipeline(name, raw_input=None)`. README updated. Tests: RED 553 entries (failures=2, errors=3) -> GREEN 553 OK. Dry run with the real UCLM path: exit 0, s00_register gets `--input <that path>`.
 
+- Delivery (2026-10-22): 8 branches pushed, stacked PRs #15 (01 -> main) ... #22 (08 -> 07), all MERGEABLE, GitGuardian pass on #15. Conflict check: no other open PRs; only other remote branch ahead of main is feat/colab-yolo-training (test.py, docs/IA); no file ever touched by the teammate (Juangranda3424) is changed by the chain.
+
 ## Next step
 Feature complete for buildable stages. Pending user: calibration judgments, redundancy pair review, card TODOs (authors/contact), decision on anonymization (stage 3), PRs for the chain.
