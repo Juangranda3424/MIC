@@ -1,0 +1,11 @@
+{
+  "name": "own_recordings",
+  "description": "Team recordings. Edit raw_input first. The split config (s00_split) is UCLM's: give this dataset its own groups with extra_args s00_split [\"--config\", \"<path>\"]. The profile has no labels yet, so s05_import_labels stops until labels exist.",
+  "profile": "own_recordings",
+  "raw_input": "EDIT_ME/path/to/own/recordings",
+  "data_root": "ml/datasets",
+  "labels_version": "v1",
+  "dataset_name": "own_recordings_v1",
+  "card_config": "own_recordings",
+  "extra_args": {}
+}

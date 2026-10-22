@@ -4,6 +4,43 @@ Everything used to prepare and clean the dataset lives here. Training code stays
 
 Run everything from the repository root. Datasets and reports live under `ml/datasets/` (git-ignored).
 
+## Quick start
+
+One command runs every built stage, from the raw videos to the exported YOLO dataset:
+
+```sh
+python -m ml.data_cleaning.run --pipeline uclm              # all stages
+python -m ml.data_cleaning.run --pipeline uclm --dry-run    # print the stage commands, run nothing
+python -m ml.data_cleaning.run --pipeline uclm --from s07_quality --to s08_materialize
+python -m ml.data_cleaning.run --pipeline uclm --from s01_extract --overwrite
+```
+
+- Stages run in a fixed order: `s00_register` → `s00_split` → `s01_extract` → `s02_redundancy` → `s05_import_labels` → `s07_quality` → `s08_materialize` → `s10_export`. The plan printed first also lists the flow stages that are not built (s03 anonymization, s04 guide, s05b pseudo-labels, s06 label audit, s09 augmentation, s11 error mining) as "not built — skipped" with the reason.
+- `--from` / `--to` select an inclusive range (an unknown or not-built stage name exits 2). The run stops at the first stage that exits non-zero and returns that code.
+- `--overwrite` is forwarded only to the stages that accept it (`s01_extract`, `s05_import_labels`, `s08_materialize`); the others replace their outputs on every run. Re-running extract on a filled frames dir needs it.
+- `--dry-run` prints the exact `python -m ml.data_cleaning.<stage> ...` command of every selected stage and executes nothing.
+- Human checkpoints are reminders, never automated and never failures: after `s01_extract`, when every extract flag threshold is `null`, it prints the `s01_extract.calibrate` commands; after `s02_redundancy`, when `apply` is `false`, it prints the `s02_redundancy.review` commands.
+- Each real run writes `<data_root>/runs/<UTC timestamp>_<pipeline>.json`: stages run, argv, exit codes, durations, checkpoints.
+
+A pipeline file (`pipelines/<name>.json`, or `--pipeline path/to/file.json`) is validated strictly (unknown or missing keys exit 2; `description` is an optional free text):
+
+```json
+{
+  "name": "uclm",
+  "profile": "uclm",
+  "raw_input": "ml/datasets/raw/Gun_Action_Recognition_Dataset",
+  "data_root": "ml/datasets",
+  "labels_version": "v1",
+  "dataset_name": "uclm_v1",
+  "card_config": "uclm",
+  "extra_args": {"s07_quality": ["--image-metrics"]}
+}
+```
+
+`profile` and `card_config` are names (`profiles/<name>.json`, `s10_export/config/<name>_card.json`) or paths; relative paths are taken from the repository root. `data_root` defaults to `ml/datasets`, and every stage path is derived from it with the stage defaults: `interim/{manifest.csv, split_assignment.csv, frames/, frames_index.csv, redundancy_index.csv}`, `labels/<labels_version>/`, `reports/<labels_version>/`, `processed/<dataset_name>/`. `extra_args` (optional) are appended verbatim to a stage's arguments, after the derived ones, so they can also override them (argparse keeps the last value), e.g. `"s00_split": ["--config", "path/to/split_groups.json"]`. Stage configs (split groups, extract, redundancy, gates, materialize) are the stage defaults unless overridden that way. Shipped: `uclm` (raw videos expected in the git-ignored `ml/datasets/raw/Gun_Action_Recognition_Dataset`) and `own_recordings` (its `raw_input` is an `EDIT_ME` placeholder; it also needs its own split config and labels). `--raw-input DIR` replaces `raw_input` for one run without editing the file, e.g. `python -m ml.data_cleaning.run --pipeline uclm --raw-input ~/Downloads/Gun_Action_Recognition_Dataset`.
+
+Add a dataset: (1) a profile in `profiles/` ([profiles/README.md](profiles/README.md)), (2) a card config in `s10_export/config/<name>_card.json`, (3) a pipeline file in `pipelines/<name>.json`; then `python -m ml.data_cleaning.run --pipeline <name> --dry-run`.
+
 ## Layout
 
 Stage folders are numbered in pipeline order (the number is the stage of the curation flow). Each stage runs as `python -m ml.data_cleaning.<folder>`.
@@ -20,7 +57,8 @@ ml/data_cleaning/
 ├── s10_export/          stage 10: validated export with data.yaml, dataset card, checksums
 ├── profiles/            per-dataset JSON profiles (see profiles/README.md)
 ├── common/              code shared by stages (categories, profile loader, CSV, splits, review server)
-├── run.py               (planned) run stages X..Y with one command
+├── pipelines/          per-dataset pipeline files for the orchestrator
+├── run/                orchestrator: run stages X..Y with one command (`python -m ml.data_cleaning.run`)
 ├── legacy/              standalone scripts for the old weapons_yolo dataset
 └── tests/               mirrors the stage folders
 ```
@@ -45,6 +83,7 @@ License and consent are not tracked per video: they are stated only in the final
 | `s07_quality/` (stage 7) | Quality report before training: coverage per split / camera / location / subject, class sufficiency vs Ultralytics guidance, background share, box area, tiny boxes and centre heatmaps, lighting spread, optional background complexity, integrity and process status. Writes `metrics.json` + a self-contained `quality_report.html`; stops (exit 1) when a blocking gate in `config/quality_gates.json` fails. |
 | `s08_materialize/` (stage 8) | Build `images/{train,val,test}` and `labels/{train,val,test}` from the split assignment (kept, selected, labelled frames only; YOLO labels with the `common/categories.py` class order; hardlinks by default) plus `materialized_index.csv`, and check leakage: video/location in one split and no identical file across splits (blocking), subject/camera across splits and cross-split pHash near-duplicates (warning), every class in every split (blocking). `--check-only` checks without writing. |
 | `s10_export/` (stage 10) | Validate a materialized dataset (labels for every image and vice versa, YOLO lines in range, no empty split, classes in every split, readable images, index matches the tree) and write `data.yaml`, `DATASET_CARD.md` (license, consent, uses and limitations from a card config + counts, capture conditions, config hashes, quality gates and leakage), `checksums.sha256` and `export_meta.json`. Warns on every `TODO` card field and when images are not anonymized. `--check-only` validates without writing. |
+| `run/` (orchestrator) | Run the built stages in order from one pipeline file (see Quick start): derived paths, `--from`/`--to`, `--dry-run`, `--overwrite` forwarding, stop at the first failure, human checkpoint reminders and a run log under `<data_root>/runs/`. `pipeline.py` (config, stage order, paths, argv), `orchestrator.py` (execution, checkpoints, log), `cli.py`. Tests under `tests/run/`. |
 
 Run: `python -m ml.data_cleaning.s00_register --input <videos root> --output <manifest.csv> [--profile uclm]`
 (`--environment` applies to every row of the run; `--source` and `--name-regex` override the profile.)
