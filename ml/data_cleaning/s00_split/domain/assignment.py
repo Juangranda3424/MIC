@@ -23,7 +23,7 @@ def assign_rows(rows: Iterable[Mapping], config: SplitConfig) -> tuple[list[dict
     rest are skipped and counted by status.
 
     Args:
-        rows: Manifest rows (extra columns such as ``license_or_consent`` are
+        rows: Manifest rows (extra columns such as ``fps`` are
             ignored and not required).
         config: Group-to-split assignment.
 

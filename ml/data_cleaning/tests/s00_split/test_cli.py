@@ -49,7 +49,7 @@ class MainTest(unittest.TestCase):
         with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
             return main(argv)
 
-    def test_writes_assignment_without_license_column(self):
+    def test_writes_assignment_without_fps_column(self):
         self.assertEqual(self.run_main(), 0)
         with self.output.open(newline="") as fh:
             rows = list(csv.DictReader(fh))

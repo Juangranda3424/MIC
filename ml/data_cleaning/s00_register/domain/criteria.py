@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from .categories import LABELED_CATEGORIES, UNIFIED_CATEGORIES
+from .naming import REQUIRED_METADATA
 
 MIN_WIDTH = 640
 MIN_HEIGHT = 480
@@ -46,16 +47,22 @@ def round_or_blank(value, digits: int = 3):
     return "" if number is None else round(number, digits)
 
 
-def evaluate_row(row: Mapping) -> tuple[str, str]:
+def evaluate_row(
+    row: Mapping, min_width: float = MIN_WIDTH, min_height: float = MIN_HEIGHT,
+    min_fps: float = MIN_FPS,
+) -> tuple[str, str]:
     """Apply the acceptance rules to one manifest row; the first failing rule wins.
 
     Rules, in order: unreadable, duplicate, unknown_category, missing_metadata,
-    low_resolution, low_fps, missing_license. ``missing_license`` is last so
-    the earlier priorities stay unchanged.
+    low_resolution, low_fps. License/consent is not a criterion: it is stated
+    only in the final dataset document.
 
     Args:
         row: Manifest row; ``category`` holds the unified category and probe
             fields may be numbers, strings or blank.
+        min_width: Minimum width in pixels (from the profile's ``acceptance``).
+        min_height: Minimum height in pixels.
+        min_fps: Minimum frame rate.
 
     Returns:
         ``(status, exclusion_reason)``: ``("excluded", <code>)``,
@@ -73,14 +80,12 @@ def evaluate_row(row: Mapping) -> tuple[str, str]:
     category = row.get("category", "")
     if category not in UNIFIED_CATEGORIES:
         return STATUS_EXCLUDED, "unknown_category"
-    if not all(row.get(k) for k in ("camera_id", "location_id", "subject_id")):
+    if not all(row.get(k) for k in REQUIRED_METADATA):
         return STATUS_EXCLUDED, "missing_metadata"
-    if width < MIN_WIDTH or height < MIN_HEIGHT:
+    if width < min_width or height < min_height:
         return STATUS_EXCLUDED, "low_resolution"
-    if fps is None or fps < MIN_FPS:
+    if fps is None or fps < min_fps:
         return STATUS_EXCLUDED, "low_fps"
-    if not row.get("license_or_consent"):
-        return STATUS_EXCLUDED, "missing_license"
     if category in LABELED_CATEGORIES and row.get("has_label_json") != "true":
         return STATUS_PENDING_LABEL, ""
     return STATUS_ACCEPTED, ""

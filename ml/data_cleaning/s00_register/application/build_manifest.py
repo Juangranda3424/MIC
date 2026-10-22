@@ -6,13 +6,32 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+from ...common.profile import DatasetProfile
 from ..adapters.ffprobe_probe import probe_video
-from ..adapters.filesystem import find_videos, has_label_json, sha256_file, video_id_for
-from ..domain.categories import resolve_category
-from ..domain.criteria import evaluate_row
-from ..domain.naming import blank_metadata, parse_name
+from ..adapters.filesystem import (
+    GENERIC_FILE_STEM, LABEL_FILE_NAME, VIDEO_EXTENSIONS, find_videos, has_label_json,
+    sha256_file, video_id_for,
+)
+from ..domain.categories import DEFAULT_RESOLUTION, SOURCE_CATEGORY_MAP, resolve_category
+from ..domain.criteria import MIN_FPS, MIN_HEIGHT, MIN_WIDTH, evaluate_row
+from ..domain.naming import DEFAULT_NAME_REGEX, blank_metadata, parse_name
 from ..domain.video_record import VideoRecord
 from ..ports import VideoProbe
+
+# Used when no profile is given: the built-in rules from before profiles
+# existed (UCLM class folders plus own-recording name codes in one map).
+BUILT_IN_PROFILE = DatasetProfile.from_dict({
+    "name": "built_in",
+    "description": "Built-in defaults used when build_manifest gets no profile.",
+    "source": "public",
+    "video_extensions": list(VIDEO_EXTENSIONS),
+    "video_id_rule": {"generic_file_stem": GENERIC_FILE_STEM},
+    "name_regex": DEFAULT_NAME_REGEX,
+    "category_map": dict(SOURCE_CATEGORY_MAP),
+    "category_resolution": list(DEFAULT_RESOLUTION),
+    "labels": {"format": "coco", "file_name": LABEL_FILE_NAME, "location": "beside_video"},
+    "acceptance": {"min_width": MIN_WIDTH, "min_height": MIN_HEIGHT, "min_fps": MIN_FPS},
+})
 
 
 def _folder_for(rel: Path, video_id: str) -> str:
@@ -35,7 +54,7 @@ def _mark_duplicates(records: list[VideoRecord]) -> int:
 
 def build_manifest(
     root: Path, source: str, name_regex: str, probe: VideoProbe = probe_video,
-    environment: str = "", license_or_consent: str = "",
+    environment: str = "", profile: DatasetProfile | None = None,
 ) -> tuple[list[dict], dict]:
     """Register every video under ``root``.
 
@@ -43,25 +62,33 @@ def build_manifest(
     else name prefix), parse name metadata, probe each video, mark sha256
     duplicates (after sorting), then evaluate status per row.
 
+    ``source`` and ``name_regex`` are taken as given:
+    the caller (the CLI) resolves them from the profile and its overrides.
+    Everything else dataset-specific (extensions, video id rule, category
+    map and resolution order, label file, acceptance minimums) comes from
+    ``profile``.
+
     Args:
         root: Read-only input folder.
         source: Value for the ``source`` column.
         name_regex: Regex passed to ``parse_name``.
         probe: Video probe; inject a fake in tests.
         environment: Value for the ``environment`` column (may be blank).
-        license_or_consent: Value for the ``license_or_consent`` column; blank
-            rows are excluded with ``missing_license``.
+        profile: Dataset profile; None uses ``BUILT_IN_PROFILE``. A profile
+            without ``labels`` marks every row ``has_label_json=false``.
 
     Returns:
         ``(rows, stats)``: rows as dicts in ``COLUMNS`` order sorted by
         (video_id, rel_path); stats with ``probe_failures``, ``unparsed``,
         ``duplicates`` counts.
     """
+    profile = profile or BUILT_IN_PROFILE
+    acceptance = profile.acceptance
     records: list[VideoRecord] = []
     stats = {"probe_failures": 0, "unparsed": 0, "duplicates": 0}
-    for path in find_videos(root):
+    for path in find_videos(root, profile.video_extensions):
         rel = path.relative_to(root)
-        video_id = video_id_for(path)
+        video_id = video_id_for(path, profile.generic_file_stem)
         parts = parse_name(video_id, name_regex)
         if parts is None:
             print(f"WARNING: name does not match regex: {video_id}", file=sys.stderr)
@@ -70,7 +97,11 @@ def build_manifest(
         probed = probe(path)
         if probed is None:
             stats["probe_failures"] += 1
-        source_category, category = resolve_category(_folder_for(rel, video_id), video_id)
+        source_category, category = resolve_category(
+            _folder_for(rel, video_id), video_id, profile.category_map,
+            profile.category_resolution, profile.category_case_sensitive,
+        )
+        labelled = profile.labels is not None and has_label_json(path, profile.labels.file_name)
         record = VideoRecord(
             video_id=video_id,
             category=category,
@@ -79,16 +110,17 @@ def build_manifest(
             sha256=sha256_file(path),
             **parts,
             source=source,
-            license_or_consent=license_or_consent,
             environment=environment,
-            has_label_json="true" if has_label_json(path) else "false",
+            has_label_json="true" if labelled else "false",
         )
         record.apply_probe(probed)
         records.append(record)
     records.sort(key=lambda r: (r.video_id, r.rel_path))
     stats["duplicates"] = _mark_duplicates(records)
     for record in records:
-        record.status, record.exclusion_reason = evaluate_row(record.to_row())
+        record.status, record.exclusion_reason = evaluate_row(
+            record.to_row(), acceptance.min_width, acceptance.min_height, acceptance.min_fps,
+        )
     return [r.to_row() for r in records], stats
 
 

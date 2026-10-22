@@ -1,0 +1,18 @@
+{
+  "name": "own_recordings",
+  "description": "Team recordings named <class>_C<cam>_P<location>_V<person>_T<take> (e.g. AF_C01_P003_V02_T004.mp4). No labels yet.",
+  "source": "own",
+  "video_extensions": [".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"],
+  "video_id_rule": {"generic_file_stem": "video"},
+  "name_regex": "^[A-Za-z]+_(?P<camera>C\\d{2})_(?P<location>P\\d{3})_(?P<subject>V\\d{2})_(?P<take>T\\d{3})$",
+  "category_map": {
+    "AF": "arma_de_fuego",
+    "CU": "cuchillo",
+    "ONP": "objeto_no_peligroso",
+    "SO": "sin_objeto"
+  },
+  "category_resolution": ["name_prefix", "folder"],
+  "category_case_sensitive": true,
+  "labels": null,
+  "acceptance": {"min_width": 640, "min_height": 480, "min_fps": 15}
+}

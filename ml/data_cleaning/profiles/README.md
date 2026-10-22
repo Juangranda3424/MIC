@@ -1,0 +1,41 @@
+# Dataset profiles
+
+A profile is a JSON file that holds everything dataset-specific, so the stage code stays the same for every dataset. A new dataset only needs a new profile when its layout fits the conventions below.
+
+Use one with `--profile <name>` (a file in this folder, without `.json`) or `--profile path/to/profile.json`. The register stage defaults to `uclm`.
+
+| Profile | Dataset |
+|---|---|
+| `uclm.json` | UCLM firearm-actions dataset: `<class folder>/<video_id>/video.mp4`, COCO `label.json` beside each labelled video (`image_id = source_frame + 1`). |
+| `own_recordings.json` | Team recordings named `<class>_C<cam>_P<location>_V<person>_T<take>.mp4`, e.g. `AF_C01_P003_V02_T004.mp4`. No labels yet. |
+
+License and consent are not tracked per video nor in profiles: they are stated only in the final dataset document (dataset card).
+
+## Fields
+
+Validation is strict: unknown keys, missing required keys, wrong types and unsupported values stop the run (exit 2) with a message naming the field. `true`/`false` are never accepted as numbers.
+
+| Field | Required | Meaning |
+|---|---|---|
+| `name` | yes | Profile name; by convention the file name without `.json`. |
+| `description` | no | Free text. |
+| `source` | yes | `"public"` or `"own"`; written to the manifest `source` column (`--source` overrides it). |
+| `video_extensions` | yes | Non-empty list of lowercase extensions with the dot, e.g. `[".mp4", ".avi"]`. Matching ignores the file's case. |
+| `video_id_rule.generic_file_stem` | yes | If a file's stem equals this value (case-insensitive), the video id is its parent folder name (`<id>/video.mp4`); otherwise the file stem. |
+| `name_regex` | yes | Regex applied to the video id. Named groups `camera`, `location`, `subject` are required, `take` is optional; no other named groups. Fills `camera_id`, `location_id`, `subject_id`, `take_id` (`--name-regex` overrides it). |
+| `category_map` | yes | Raw label or name code → unified category: `arma_de_fuego`, `cuchillo`, `objeto_no_peligroso` or `sin_objeto`. |
+| `category_resolution` | yes | Ordered list, a subset of `"folder"` (top-level folder under the input root) and `"name_prefix"` (video id before the first `_`). The first candidate that maps wins. |
+| `category_case_sensitive` | no | Default `true`. With `false`, labels match ignoring case (keys that collide ignoring case must map to the same category). |
+| `labels` | no | `null` (default) when the dataset has no labels, or `{"format": "coco", "file_name": "label.json", "location": "beside_video", "frame_id_offset": 1, "coordinate_space": "declared_image_size"}`. Only `coco` and `beside_video` are supported now. Sets `has_label_json` (register) and drives `s05_import_labels`. |
+| `labels.frame_id_offset` | no | Default `0`. Non-negative integer: the label image id of a frame is `source_frame + frame_id_offset` (`source_frame` is 0-based). UCLM: `1`. |
+| `labels.coordinate_space` | no | Default `"declared_image_size"`: box pixels refer to the width/height the label file declares for the image and are scaled to the extracted frame size. `"native"`: box pixels already are frame pixels (no scaling). UCLM: `declared_image_size` (verified: the declared size is the real video size, 640x480 for C1 and 1920x1080 for C2, and C2 boxes reach x+w 1918.5, y+h 1078.5). |
+| `acceptance` | yes | `{"min_width": int, "min_height": int, "min_fps": number}`; videos below them are excluded (`low_resolution`, `low_fps`). |
+
+## Add a dataset
+
+1. Copy the closest profile to `profiles/<name>.json` and set `name` to `<name>`.
+2. Adjust the extensions, the video id rule, the regex and the category map to the dataset.
+3. Run the register stage on the raw videos with `--profile <name>` and check the summary (`unparsed names`, `by category`, `by exclusion_reason`).
+4. Run the tests: `tests/common/test_profile.py` validates every shipped profile.
+
+If the layout does not fit (labels in another format or folder, ids built differently), the stage code has to grow first; add the new option to `common/profile.py` with its validation and tests.

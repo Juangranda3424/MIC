@@ -1,0 +1,6 @@
+{
+  "max_hamming": 4,
+  "max_mse": 25.0,
+  "thumb_size": 128,
+  "apply": false
+}

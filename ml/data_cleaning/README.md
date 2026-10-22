@@ -4,6 +4,43 @@ Everything used to prepare and clean the dataset lives here. Training code stays
 
 Run everything from the repository root. Datasets and reports live under `ml/datasets/` (git-ignored).
 
+## Quick start
+
+One command runs every built stage, from the raw videos to the exported YOLO dataset:
+
+```sh
+python -m ml.data_cleaning.run --pipeline uclm              # all stages
+python -m ml.data_cleaning.run --pipeline uclm --dry-run    # print the stage commands, run nothing
+python -m ml.data_cleaning.run --pipeline uclm --from s07_quality --to s08_materialize
+python -m ml.data_cleaning.run --pipeline uclm --from s01_extract --overwrite
+```
+
+- Stages run in a fixed order: `s00_register` → `s00_split` → `s01_extract` → `s02_redundancy` → `s05_import_labels` → `s07_quality` → `s08_materialize` → `s10_export`. The plan printed first also lists the flow stages that are not built (s03 anonymization, s04 guide, s05b pseudo-labels, s06 label audit, s09 augmentation, s11 error mining) as "not built — skipped" with the reason.
+- `--from` / `--to` select an inclusive range (an unknown or not-built stage name exits 2). The run stops at the first stage that exits non-zero and returns that code.
+- `--overwrite` is forwarded only to the stages that accept it (`s01_extract`, `s05_import_labels`, `s08_materialize`); the others replace their outputs on every run. Re-running extract on a filled frames dir needs it.
+- `--dry-run` prints the exact `python -m ml.data_cleaning.<stage> ...` command of every selected stage and executes nothing.
+- Human checkpoints are reminders, never automated and never failures: after `s01_extract`, when every extract flag threshold is `null`, it prints the `s01_extract.calibrate` commands; after `s02_redundancy`, when `apply` is `false`, it prints the `s02_redundancy.review` commands.
+- Each real run writes `<data_root>/runs/<UTC timestamp>_<pipeline>.json`: stages run, argv, exit codes, durations, checkpoints.
+
+A pipeline file (`pipelines/<name>.json`, or `--pipeline path/to/file.json`) is validated strictly (unknown or missing keys exit 2; `description` is an optional free text):
+
+```json
+{
+  "name": "uclm",
+  "profile": "uclm",
+  "raw_input": "ml/datasets/raw/Gun_Action_Recognition_Dataset",
+  "data_root": "ml/datasets",
+  "labels_version": "v1",
+  "dataset_name": "uclm_v1",
+  "card_config": "uclm",
+  "extra_args": {"s07_quality": ["--image-metrics"]}
+}
+```
+
+`profile` and `card_config` are names (`profiles/<name>.json`, `s10_export/config/<name>_card.json`) or paths; relative paths are taken from the repository root. `data_root` defaults to `ml/datasets`, and every stage path is derived from it with the stage defaults: `interim/{manifest.csv, split_assignment.csv, frames/, frames_index.csv, redundancy_index.csv}`, `labels/<labels_version>/`, `reports/<labels_version>/`, `processed/<dataset_name>/`. `extra_args` (optional) are appended verbatim to a stage's arguments, after the derived ones, so they can also override them (argparse keeps the last value), e.g. `"s00_split": ["--config", "path/to/split_groups.json"]`. Stage configs (split groups, extract, redundancy, gates, materialize) are the stage defaults unless overridden that way. Shipped: `uclm` (raw videos expected in the git-ignored `ml/datasets/raw/Gun_Action_Recognition_Dataset`) and `own_recordings` (its `raw_input` is an `EDIT_ME` placeholder; it also needs its own split config and labels). `--raw-input DIR` replaces `raw_input` for one run without editing the file, e.g. `python -m ml.data_cleaning.run --pipeline uclm --raw-input ~/Downloads/Gun_Action_Recognition_Dataset`.
+
+Add a dataset: (1) a profile in `profiles/` ([profiles/README.md](profiles/README.md)), (2) a card config in `s10_export/config/<name>_card.json`, (3) a pipeline file in `pipelines/<name>.json`; then `python -m ml.data_cleaning.run --pipeline <name> --dry-run`.
+
 ## Layout
 
 Stage folders are numbered in pipeline order (the number is the stage of the curation flow). Each stage runs as `python -m ml.data_cleaning.<folder>`.
@@ -13,38 +50,53 @@ ml/data_cleaning/
 ├── s00_register/        stage 0: video manifest
 ├── s00_split/           stage 0: partition by group and test freeze
 ├── s01_extract/         stage 1: frames, technical flags, threshold calibration
-├── s02_redundancy/      (planned) near-duplicate groups per video
-├── s05_import_labels/   (planned) existing labels → per-frame label table
-├── s07_quality/         (planned) quality metrics and HTML report
-├── s08_materialize/     (planned) train/val/test from index + labels
-├── s10_export/          (planned) YOLO export, data.yaml, dataset card
-├── profiles/            (planned) per-dataset JSON profiles
-├── common/              (planned) code shared by stages
-├── run.py               (planned) run stages X..Y with one command
+├── s02_redundancy/      stage 2: near-duplicate groups per video, over-pruning review
+├── s05_import_labels/   stage 5 (import half): existing label files → per-frame labels and boxes
+├── s07_quality/         stage 7: quality metrics, gates and HTML report before training
+├── s08_materialize/     stage 8: train/val/test (Ultralytics layout) with leakage checks
+├── s10_export/          stage 10: validated export with data.yaml, dataset card, checksums
+├── profiles/            per-dataset JSON profiles (see profiles/README.md)
+├── common/              code shared by stages (categories, profile loader, CSV, splits, review server)
+├── pipelines/          per-dataset pipeline files for the orchestrator
+├── run/                orchestrator: run stages X..Y with one command (`python -m ml.data_cleaning.run`)
 ├── legacy/              standalone scripts for the old weapons_yolo dataset
 └── tests/               mirrors the stage folders
 ```
+
+## Dataset profiles
+
+Everything dataset-specific lives in a JSON profile under `profiles/`: video extensions, how the video id is built, the name regex (camera, location, subject, optional take), the raw-label → unified-category map and where the raw label is read from (folder and/or name prefix), the label file beside each video (with its frame id offset and box coordinate space), and the acceptance minimums (resolution, fps). A new dataset only needs a new profile when its layout fits these conventions.
+
+Select one with `--profile <name>` (a file in `profiles/`) or `--profile path/to/file.json`; the default is `uclm`. Shipped: `uclm`, `own_recordings`. Fields and how to add a dataset: [profiles/README.md](profiles/README.md).
+
+License and consent are not tracked per video: they are stated only in the final dataset document (dataset card).
 
 ## Pipeline stages
 
 | Module | Purpose |
 |---|---|
-| `s00_register/` (stage 0) | Build `manifest.csv` from videos (ffprobe fps/resolution/duration/codec, sha256, camera/location/subject, unified `category` plus raw `source_category`, `license_or_consent`) with per-video `status` (accepted/pending_label/excluded) and `exclusion_reason`. |
+| `s00_register/` (stage 0) | Build `manifest.csv` from videos (ffprobe fps/resolution/duration/codec, sha256, camera/location/subject/take, unified `category` plus raw `source_category`) with per-video `status` (accepted/pending_label/excluded) and `exclusion_reason`. |
 | `s00_split/` (stage 0) | Assign every video to train/val/test by group and freeze the test set. |
 | `s01_extract/` (stage 1) | Sample frames from every split video with ffmpeg, compute technical metrics per frame and write `frames_index.csv`. Flag, don't delete: blurry/dark/saturated frames are kept with flags; only black, frozen or corrupt frames are marked discarded. `s01_extract/calibrate` fits the flag thresholds from frames judged by hand. |
+| `s02_redundancy/` (stage 2) | Group near-identical frames within each video (pHash + thumbnail MSE) and mark all but the sharpest as `redundant`, except inside event windows. Report-only by default (`apply: false`); `s02_redundancy.review` measures over-pruning on 30 pairs judged by hand. |
+| `s05_import_labels/` (stage 5, import half) | Read the dataset's own label files (UCLM: COCO `label.json` beside each video) for every kept frame and write a versioned label table: `frames.csv` (label state per frame), `boxes.csv` (boxes in frame pixels, unified class) and `meta.json`. Pseudo-labelling / tracking (stage 5b) needs a trained model and is not built. |
+| `s07_quality/` (stage 7) | Quality report before training: coverage per split / camera / location / subject, class sufficiency vs Ultralytics guidance, background share, box area, tiny boxes and centre heatmaps, lighting spread, optional background complexity, integrity and process status. Writes `metrics.json` + a self-contained `quality_report.html`; stops (exit 1) when a blocking gate in `config/quality_gates.json` fails. |
+| `s08_materialize/` (stage 8) | Build `images/{train,val,test}` and `labels/{train,val,test}` from the split assignment (kept, selected, labelled frames only; YOLO labels with the `common/categories.py` class order; hardlinks by default) plus `materialized_index.csv`, and check leakage: video/location in one split and no identical file across splits (blocking), subject/camera across splits and cross-split pHash near-duplicates (warning), every class in every split (blocking). `--check-only` checks without writing. |
+| `s10_export/` (stage 10) | Validate a materialized dataset (labels for every image and vice versa, YOLO lines in range, no empty split, classes in every split, readable images, index matches the tree) and write `data.yaml`, `DATASET_CARD.md` (license, consent, uses and limitations from a card config + counts, capture conditions, config hashes, quality gates and leakage), `checksums.sha256` and `export_meta.json`. Warns on every `TODO` card field and when images are not anonymized. `--check-only` validates without writing. |
+| `run/` (orchestrator) | Run the built stages in order from one pipeline file (see Quick start): derived paths, `--from`/`--to`, `--dry-run`, `--overwrite` forwarding, stop at the first failure, human checkpoint reminders and a run log under `<data_root>/runs/`. `pipeline.py` (config, stage order, paths, argv), `orchestrator.py` (execution, checkpoints, log), `cli.py`. Tests under `tests/run/`. |
 
-Run: `python -m ml.data_cleaning.s00_register --input <videos root> --output <manifest.csv> --license "CC BY-NC 3.0"`
-(`--license` and `--environment` apply to every row of the run; a blank license excludes the row with `missing_license`.)
+Run: `python -m ml.data_cleaning.s00_register --input <videos root> --output <manifest.csv> [--profile uclm]`
+(`--environment` applies to every row of the run; `--source` and `--name-regex` override the profile.)
 
 ### `s00_register/` layout
 
 | Path | Layer / responsibility |
 |---|---|
-| `domain/` | Pure rules: `categories.py` (unified categories `arma_de_fuego`/`cuchillo`/`objeto_no_peligroso`/`sin_objeto`, source-label and name-code mapping), `naming.py` (name regex), `criteria.py` (thresholds, `evaluate_row`), `video_record.py` (`VideoRecord`, `COLUMNS`). No I/O. |
+| `domain/` | Pure rules: `categories.py` (raw label → unified category, resolution order; the categories themselves live in `common/categories.py`), `naming.py` (name regex, take), `criteria.py` (`evaluate_row` with the profile minimums), `video_record.py` (`VideoRecord`, `COLUMNS`). No I/O; profile values arrive as arguments. |
 | `ports.py` | `VideoProbe` / `ProbeResult` contracts. |
-| `adapters/` | I/O: `ffprobe_probe.py`, `filesystem.py` (scan, sha256, label.json), `csv_manifest.py`. |
-| `application/build_manifest.py` | Use case: scan → probe → dedup → status, plus summary lines. |
-| `cli.py`, `__main__.py` | Argument parsing and exit codes only. |
+| `adapters/` | I/O: `ffprobe_probe.py`, `filesystem.py` (scan by extension, sha256, video id, label file), `csv_manifest.py`. |
+| `application/build_manifest.py` | Use case: scan → probe → dedup → status driven by a `DatasetProfile`, plus summary lines. |
+| `cli.py`, `__main__.py` | Argument parsing, profile loading (`--profile`) and exit codes only. |
 
 Tests mirror the layers under `tests/s00_register/`.
 
@@ -132,6 +184,241 @@ Calibration of the flag thresholds (`python -m ml.data_cleaning.s01_extract.cali
 | `cli.py`, `__main__.py`, `calibrate/` | Argument parsing and exit codes only. |
 
 Tests mirror the layers under `tests/s01_extract/`.
+
+### `s02_redundancy/` (stage 2: near-duplicates per video)
+
+Fixed cameras sampled at 2 fps produce runs of near-identical frames. This stage groups them within each video and keeps one per group, so they do not dominate training. Flag, don't delete: it only writes decisions; no file is removed.
+
+Run: `python -m ml.data_cleaning.s02_redundancy [--index ml/datasets/interim/frames_index.csv] [--frames-dir ml/datasets/interim/frames] [--config ml/data_cleaning/s02_redundancy/config/redundancy_config.json] [--event-windows ml/datasets/interim/event_windows.csv] [--output ml/datasets/interim/redundancy_index.csv]`
+
+Rule (per video, frames with status `kept` only, in `source_frame` order): a frame joins the current group when its pHash Hamming distance to the group representative is `<= max_hamming` AND the MSE between their gray thumbnails is `<= max_mse`; otherwise it starts a new group (a scene that comes back later is a new group). The representative is the sharpest member (`sharpness` from the frames index; ties: the earliest); every other member is `redundant` with reason `near_duplicate`.
+- pHash: 64 bits, DCT of the frame downscaled to 32x32, 8x8 lowest frequencies above their median. Thumbnail MSE: gray 0..255 scale on `thumb_size` x `thumb_size`.
+- Event windows: optional CSV `video_id,start_s,end_s` (`--event-windows`, or `ml/datasets/interim/event_windows.csv` when it exists). Frames whose `t_s` falls inside a window (bounds inclusive) are never redundant: the weapon is small and the gesture brief. UCLM has none, so nothing is protected and the summary says so.
+- An unreadable frame is reported, stays alone in its own group and makes the run exit 1 (the index is still written).
+
+Output `redundancy_index.csv`, one row per kept frame: `frame_id, video_id, split, group_id, representative_frame_id, is_representative, hamming_to_rep, mse_to_rep, in_event_window, redundant, reason, selected`. Booleans are `true`/`false`; `group_id` is `<video_id>_g<NNNN>`; distances are to the final representative.
+
+Summary: frames, groups and redundant count/% overall and per split, the 10 videos with the highest redundant share, event-window status and whether `apply` is on.
+
+Config (`s02_redundancy/config/redundancy_config.json`):
+
+```json
+{"max_hamming": 4, "max_mse": 25.0, "thumb_size": 128, "apply": false}
+```
+
+The thresholds come from `legacy/audit_duplicates.py` (Hamming 4; MSE on 128x128 gray: < 5 practically the same frame, 5..25 compression noise or minimal motion, > 25 similar in structure only). Validation is strict: unknown keys, booleans as numbers, `max_hamming` outside 0..64, negative `max_mse`, `thumb_size` outside 8..1024 or a non-boolean `apply` exit 1.
+
+Report-only vs apply: with `apply: false` (default) every row keeps `selected=true` and downstream stages use every frame; the `redundant` column is only a measurement. The flow says measure before deciding, because over-pruning removes rare cases. Switch `apply` to `true` (then `selected=false` on redundant rows) only after the review below shows an acceptable over-pruning rate, re-run the stage and commit the config.
+
+Exit codes: 0 ok; 1 an unreadable frame or a config rule broke; 2 unreadable or invalid inputs (missing file or column, bad JSON, invalid event windows).
+
+Over-pruning review (`python -m ml.data_cleaning.s02_redundancy.review`, same shape as `s01_extract.calibrate`):
+1. `sample [--size 30] [--seed 42] [--splits train,val] [--index ml/datasets/interim/redundancy_index.csv] [--output ml/datasets/interim/redundancy_review.csv] [--overwrite]`: draws redundant frames, train and val only by default (an unknown split exits 2). Writes `pair_id, frame_id, representative_frame_id, video_id, split, judgment` with an empty `judgment`. A review that already holds a judgment is not replaced without `--overwrite` (exit 2).
+2. `serve [--frames-index ml/datasets/interim/frames_index.csv] [--frames-dir ml/datasets/interim/frames] [--port 8765] [--no-browser]`: local page on `127.0.0.1` only, the redundant frame beside its representative. Keys: `1` same (dropping it loses nothing), `2` different (it shows something the representative does not), `0` clear, `←`/`→` navigate, `N` next unjudged. Each judgment is saved to the CSV right away (atomic write). Ctrl+C stops it; re-run to resume.
+3. `report`: over-pruning rate = pairs judged `different` / judged pairs. Invalid judgments exit 1 listing the pair ids.
+
+| Path | Layer / responsibility |
+|---|---|
+| `domain/` | Pure rules: `phash.py` (DCT pHash, Hamming, thumbnail MSE), `grouping.py` (`FrameFeatures`, `group_frames`, `in_windows`), `config.py` (`RedundancyConfig`, validation), `review.py` (seeded pair sample, judgments, over-pruning report), `errors.py`. No I/O. |
+| `ports.py` | `FeatureLoader` contract (pHash input + thumbnail per frame). |
+| `adapters/` | I/O: `image_features.py` (Pillow), `json_config.py`, `event_windows.py`, `review_server.py` (pair store on top of `common/review_server.py`) + `review_page.html`. |
+| `application/` | Use cases: `find_redundancy.py` (per-video grouping → index rows, summary), `review.py` (page items, report lines). |
+| `cli.py`, `__main__.py`, `review/` | Argument parsing and exit codes only. |
+
+Shared in `common/`: `csv_io.py` (required columns, atomic write), `splits.py` (split list parsing), `review_server.py` (localhost review server: page, items, images confined to the frames dir, judgment POST). `s01_extract` still has its own copies; it can move to these later.
+
+Tests mirror the layers under `tests/s02_redundancy/`.
+
+### `s05_import_labels/` (stage 5, import half: existing labels)
+
+Reuses the labels a dataset already ships, so only frames without them need hand labelling. It is the import half of stage 5; the other half (5b, pseudo-labels with a model and a tracker) needs a trained model and is not built.
+
+Run: `python -m ml.data_cleaning.s05_import_labels --input <raw dataset root> [--profile uclm] [--manifest ml/datasets/interim/manifest.csv] [--index ml/datasets/interim/frames_index.csv] [--output-dir ml/datasets/labels] [--version v1] [--overwrite]`
+
+Rule, for every frame with status `kept` in `frames_index.csv`:
+- The label file is `<input>/<folder of the manifest rel_path>/<labels.file_name>` (profile `labels` block, `location: beside_video`), read once per video.
+- The frame's label image id is `source_frame + labels.frame_id_offset` (UCLM: 1).
+- Each box's class *name* (never its file-local id) maps through the profile `category_map` and must give `arma_de_fuego`, `cuchillo` or `objeto_no_peligroso`; anything else (e.g. `sin_objeto` or an unknown name) is an error and the box is not written.
+- Boxes are scaled to the frame size when `labels.coordinate_space` is `declared_image_size` (factor frame size / size declared for that image in the file; `native` keeps them), clipped to the frame and dropped when their area is below 1 px² after clipping.
+
+Label states (`frames.csv` `label_state`):
+
+| State | Meaning |
+|---|---|
+| `positive` | Labelled video, the frame has at least one box. |
+| `empty` | Labelled video, the frame has no box (weapon not visible yet): kept as background. |
+| `negative` | No label file and the video category is `sin_objeto`: empty labels, valid. |
+| `unlabeled` | No label file and another category: label it by hand at stage 5. Reported, not an error. |
+| `missing_in_labels` | Labelled video, but the frame's image id is not in the file. Error. |
+
+Outputs in `<output-dir>/<version>/` (an existing version is not replaced without `--overwrite`; the version name is letters, digits, `.`, `_`, `-`; nothing is ever written inside `--input`):
+- `frames.csv`: `frame_id, video_id, split, category, label_state, box_count, source` (`source` is `<format>:<file_name>`, e.g. `coco:label.json`, blank without a label file).
+- `boxes.csv`: `box_id, frame_id, video_id, split, class_name, x_min, y_min, width, height, img_width, img_height, source_annotation_id, clipped`. Pixels in the extracted frame, top-left origin, 2 decimals; `box_id` is `<frame_id>_b<NN>`.
+- `meta.json`: version, profile, `created_at` (UTC ISO), the labels rule used (format, file, offset, coordinate space), input counts, label states, class counts, clipped/dropped/scaled counts, per-split counts and the error count.
+
+Summary: frames per label state, boxes per class, per split, coordinate space with scaled frames, clipped and dropped boxes, errors (the first 50 are listed on stderr).
+
+Exit codes: 0 ok; 1 label errors (`missing_in_labels`, unmapped box classes; outputs are still written); 2 unreadable or invalid inputs (missing file or column, invalid label file or profile, profile without `labels`, a kept frame whose video is not in the manifest, unsafe or existing output version).
+
+Profile `labels` block (see [profiles/README.md](profiles/README.md)):
+
+```json
+{"format": "coco", "file_name": "label.json", "location": "beside_video",
+ "frame_id_offset": 1, "coordinate_space": "declared_image_size"}
+```
+
+UCLM evidence: `image_id = source_frame + 1` on all 279 label files; each file declares the real video size (640x480 for camera C1, 1920x1080 for C2) and C2 boxes reach x+w 1918.5 / y+h 1078.5, so boxes are in the declared size, which equals the frame size (no scaling happens today; the rule keeps boxes right if frames are ever extracted at another size).
+
+| Path | Layer / responsibility |
+|---|---|
+| `domain/` | Pure rules: `labels.py` (`LabelBox`, `LabelImage`, `LabelDocument`, `resolve_class` by name), `geometry.py` (`place_box`: scale, clip, zero-area drop), `errors.py`. No I/O. |
+| `ports.py` | `LabelReader` contract (label file → `LabelDocument`, None when absent). |
+| `adapters/` | I/O: `coco_reader.py` (COCO file, classes by category name, strict bbox checks), `output_store.py` (version folder checks, atomic `frames.csv` / `boxes.csv` / `meta.json`). |
+| `application/import_labels.py` | Use case: kept frames → label states and box rows, summary lines, `meta.json` content. |
+| `cli.py`, `__main__.py` | Argument parsing, profile loading and exit codes only. |
+
+Tests mirror the layers under `tests/s05_import_labels/`.
+
+### `s07_quality/` (stage 7: quality report and gates)
+
+Measures the dataset before training and stops the pipeline when a blocking gate fails. It only reads; nothing upstream is changed.
+
+Run: `python -m ml.data_cleaning.s07_quality [--manifest ml/datasets/interim/manifest.csv] [--assignment ml/datasets/interim/split_assignment.csv] [--index ml/datasets/interim/frames_index.csv] [--frames-dir ml/datasets/interim/frames] [--labels-dir ml/datasets/labels/v1] [--redundancy ml/datasets/interim/redundancy_index.csv] [--extract-config ml/data_cleaning/s01_extract/config/extract_config.json] [--config ml/data_cleaning/s07_quality/config/quality_gates.json] [--output-dir ml/datasets/reports/<labels version>] [--image-metrics]`
+
+Inputs: the kept frames of `frames_index.csv` joined with the manifest (`subject_id`, optional `environment`), the split assignment, a labels version (`frames.csv`, `boxes.csv`, `meta.json`) and, optionally, the redundancy index (its `selected` column gives the "selected" counts beside every total). The extract config is read only to know whether the flag thresholds are calibrated (absent: "unknown").
+
+Metrics (`metrics.json`, all numbers; percentages 0..100):
+
+| Block | What |
+|---|---|
+| `counts` | Frames, videos, boxes, selected frames, frames per label state. |
+| `coverage` | Frames, videos and boxes per split for each `category`, `camera_id`, `location_id`, `subject_id`, `environment` (dimensions with no value are skipped). |
+| `sufficiency` | Per class: images (frames with >= 1 box) and instances per split, plus the train gap to the targets (Ultralytics guidance: >= 1500 images and >= 10000 instances per class). |
+| `background_share` | Per split: frames with label state `empty` or `negative` / frames, vs the target range (default 0-10 %). |
+| `boxes` | Relative area (box area / frame area) quantiles and histogram, tiny boxes, and a 10x10 heatmap of box centres per split. Tiny = shortest side under `min_side_px` (32) after letterboxing the frame to `imgsz` (640, the training size; `null` = frame pixels), or area under `max_relative_area` when set. |
+| `lighting` | `luma_mean` from the index: distribution overall, per split and per camera, between videos (per-video means) and the mean within-video std. |
+| `background_complexity` | Only with `--image-metrics` (reads every frame): edge density = fraction of pixels whose gradient magnitude is above `gradient_threshold` on the frame downscaled to `max_side`, per split and camera. |
+| `integrity` | Errors per check with up to 10 example frame ids: `missing_files`, `unreadable_frames`, `frames_without_labels`, `labels_unknown_frames`, `unknown_box_frames`, `out_of_bounds_boxes`, `box_count_mismatch`, `unlabeled_frames`, `missing_in_labels`, `split_mismatch` (index split differs from the assignment). Discarded frames by reason are listed, not counted. `unlabeled` frames are errors here: training on them would teach their weapon as background. |
+| `process` | Flags calibrated (yes / no / unknown), redundancy given / redundant count / applied, anonymization: always `NOT DONE: exports contain faces; not for delivery` until stage 3 exists. |
+| `annotation_quality` | `not measured yet` (needs stage 4/6). |
+| `gates`, `gate_summary` | Result of every gate and their counts. |
+
+`quality_report.html` shows the same numbers: a gate summary card at the top (BLOCKED / READY WITH WARNINGS / READY), then the sections with tables and inline SVG charts (hover a bar or cell for its value). It is self-contained (inline CSS and SVG, no script, no external URL), follows the system light/dark theme and fits a phone screen.
+
+Gates (`s07_quality/config/quality_gates.json`, committed: the team's thresholds). Each gate is `{"id", "description", "severity": "blocking" | "warning", ...threshold}`; a gate left out of the list is not evaluated.
+
+| Gate | Default severity | Rule |
+|---|---|---|
+| `integrity` | blocking | integrity errors <= `max_errors` (0) |
+| `class_in_every_split` | blocking | every class with boxes has boxes in train, val and test |
+| `no_empty_split` | blocking | every split holds frames |
+| `background_share` | warning | every split inside the `background_share` range |
+| `sufficiency` | warning | no train gap for any class |
+| `tiny_boxes` | warning | tiny boxes <= `max_pct` (20 %) |
+| `flags_calibrated` | warning | at least one extract flag threshold is not null |
+| `anonymization` | warning | faces anonymized (always fails today) |
+
+The other sections of the config are `sufficiency` (`min_images_per_class`, `min_instances_per_class`), `background_share` (`min_pct`, `max_pct`), `tiny_box` (`min_side_px`, `imgsz`, `max_relative_area`) and `edge_density` (`gradient_threshold` 40.0 on 0..255 gray, `max_side` 320). Validation is strict: unknown keys or gate ids, a gate listed twice, an unknown severity, an empty description, booleans as numbers or out-of-range values exit 2.
+
+Exit codes: 0 no blocking gate failed (warnings allowed); 1 a blocking gate failed (both outputs are still written); 2 unreadable or invalid inputs (missing file or column, bad JSON, invalid config, frames dir not a directory).
+
+| Path | Layer / responsibility |
+|---|---|
+| `domain/` | Pure rules: `records.py` (`FrameRecord`, `BoxRecord`), `metrics.py` (coverage, sufficiency, background share, box geometry, lighting, integrity checks, distributions), `config.py` (`QualityConfig`, `GateSpec`, validation), `gates.py` (gate rules, pass / warn / fail, summary), `errors.py`. No I/O. |
+| `ports.py` | `EdgeMeter` contract (frame image → edge density). |
+| `adapters/` | I/O: `json_io.py` (config, extract flags, labels meta, atomic outputs), `image_metrics.py` (Pillow edge density), `html_report.py` (self-contained page with inline SVG). |
+| `application/build_quality.py` | Use case: join inputs → integrity checks → metrics → gates, summary lines. |
+| `cli.py`, `__main__.py` | Argument parsing and exit codes only. |
+
+Tests mirror the layers under `tests/s07_quality/`.
+
+### `s08_materialize/` (stage 8: train / val / test with leakage checks)
+
+Builds the training tree from the frozen split assignment and checks leakage between splits. It only reports: frames are never moved between splits. Fix a blocking failure upstream by reassigning whole groups in `s00_split`, never single frames.
+
+Run: `python -m ml.data_cleaning.s08_materialize [--index ml/datasets/interim/frames_index.csv] [--frames-dir ml/datasets/interim/frames] [--labels-dir ml/datasets/labels/v1] [--redundancy ml/datasets/interim/redundancy_index.csv] [--manifest ...] [--assignment ...] [--config ml/data_cleaning/s08_materialize/config/materialize_config.json] [--output ml/datasets/processed/<name>] [--name dataset] [--link hardlink|copy] [--overwrite] [--check-only] [--report PATH]`
+
+Selection: frames with index `status == kept`; with `--redundancy`, only rows with `selected == true` (a kept frame missing from the redundancy index is an error). Every selected frame must be ready to train on: label state `positive`, `empty` or `negative`, box count consistent with the state, detection classes only, split equal to the assignment. Any other case (`unlabeled`, `missing_in_labels`, absent from the labels, `invalid_label_state`, `box_count_mismatch`, `unknown_class`, `split_mismatch`, `not_in_assignment`) is blocking: the frames are listed by reason and nothing is written.
+
+Output (Ultralytics layout):
+
+```text
+<output>/
+├── images/{train,val,test}/<frame_id>.jpg   hardlinks to the frames (copies with --link copy or across filesystems)
+├── labels/{train,val,test}/<frame_id>.txt   one "class cx cy w h" line per box, normalized to [0, 1], 6 decimals; empty file = no object
+├── materialized_index.csv                   frame_id, video_id, split, label_state, box_count, n_<class>, image/label rel path, sha256, phash
+├── leakage_report.json                      selection, per-split counts, checks, link counts, runtime
+└── .materialize_dataset                     marker: --overwrite only replaces a folder holding it
+```
+
+Class ids come from `common/categories.py` `DETECTION_CLASSES` (single source of truth, PROC-01): 0 `arma_de_fuego`, 1 `cuchillo`, 2 `objeto_no_peligroso`; `sin_objeto` frames get an empty label file. Hardlinks share the frame's inode, so never edit an output image in place. The output is never written inside the frames dir.
+
+Leakage checks (`config/materialize_config.json`):
+
+| Check | Status on failure | Rule |
+|---|---|---|
+| `group:<key>` for `blocking_group_keys` (`video_id`, `location_id`) | fail | each value in one split (`video_id` must always block) |
+| `group:<key>` for `warning_group_keys` (`subject_id`, `camera_id`) | warn | same rule; UCLM has subject `V1` and camera `C1` in every split, so these warn |
+| `identical_files` | fail | no image sha256 in two splits |
+| `near_duplicates` | warn | cross-split pairs with pHash Hamming <= `near_duplicate_max_hamming` (4), counted per split pair; `near_duplicate_sample` (50) pairs listed, drawn with `seed` (42). pHash is the stage-2 function; distances use numpy XOR + popcount in chunks |
+| `class_coverage` | fail | every detection class with boxes anywhere has boxes in every split |
+
+`--check-only` runs selection and checks without writing the tree (use it before materializing); `--report PATH` saves the JSON report in either mode. Exit codes: 0 no blocking failure (warnings allowed); 1 a frame not ready or a blocking check failed (nothing materialized); 2 unreadable inputs, invalid config or unsafe output (non-empty without `--overwrite`, no marker, inside or around the frames dir).
+
+| Path | Layer / responsibility |
+|---|---|
+| `domain/` | Pure rules: `selection.py` (`select_frames`, `SelectedFrame`, `Box`), `yolo.py` (YOLO lines, label text), `leakage.py` (group, identical-file, near-duplicate and class-coverage checks, per-split counts), `config.py` (`MaterializeConfig`, validation), `errors.py`. No I/O. |
+| `adapters/` | I/O: `fingerprint.py` (sha256 + stage-2 pHash), `output_tree.py` (marker-guarded output, hardlink/copy placement), `json_io.py` (config in, report out). |
+| `application/materialize.py` | Use case: select → fingerprint → check → write tree and index, report and summary lines. |
+| `cli.py`, `__main__.py` | Argument parsing and exit codes only. |
+
+Tests mirror the layers under `tests/s08_materialize/`.
+
+### `s10_export/` (stage 10: export, version, document)
+
+Turns a `s08_materialize` output into a versioned, documented dataset ready to train on. It writes only the four files it owns, next to the tree; images and labels are never touched.
+
+Run: `python -m ml.data_cleaning.s10_export --dataset ml/datasets/processed/<name> [--card-config ml/data_cleaning/s10_export/config/uclm_card.json] [--quality-dir <folder with metrics.json>] [--labels-dir ml/datasets/labels/v1] [--manifest ml/datasets/interim/manifest.csv] [--version v1] [--check-only]`
+
+Preconditions (exit 1, nothing written): the folder holds the `.materialize_dataset` marker and a `leakage_report.json` without a failed check.
+
+Validation (exit 1 with the list, nothing written): every image has a label file and every label file an image; label lines are `class cx cy w h` with an integer class id in `0..2` and four numbers in [0, 1] (an empty file means no object); no split is empty; a class with boxes in one split has boxes in all of them; every image header opens with Pillow (no full decode); `materialized_index.csv` lists exactly the images on disk.
+
+Output, added to the dataset folder (re-running replaces only these):
+
+```text
+<dataset>/
+├── data.yaml          train/val/test folders, nc 3, names 0 arma_de_fuego, 1 cuchillo, 2 objeto_no_peligroso
+├── DATASET_CARD.md    summary, sources & license, consent, classes, counts per split x label state x class,
+│                      capture conditions (--manifest), processing (stage config hashes, key parameters),
+│                      quality gates (--quality-dir), leakage checks, limitations, uses, how to reproduce
+├── checksums.sha256   sha256 of every image and label, sorted, relative paths: `sha256sum -c checksums.sha256`
+└── export_meta.json   version, created_at (UTC), git commit, profile (from --labels-dir meta.json),
+                       config paths + sha256 per stage, counts, quality gate summary, leakage status
+```
+
+`data.yaml` has no `path` key on purpose: Ultralytics resolves a relative `path` that exists against the working directory (so `path: .` would only work when training from the dataset folder), while without it the root is the folder holding `data.yaml`. The dataset can be moved and trained from anywhere.
+
+The card config (`config/<name>_card.json`) holds the fields only people can fill: `title`, `version`, `sources` (list of `name`, `url_or_reference`, `license`, `notes`), `consent` (text or `null`), `intended_use`, `out_of_scope_use`, `authors`, `contact`, `anonymized` (bool), `known_limitations` (list). Validation is strict (unknown or missing keys, wrong types: exit 2). License and consent are stated only here, never tracked per video. Every text containing `TODO` prints a warning and is listed at the top of the card. Shipped: `uclm_card.json` (CC BY-NC 3.0, Mendeley Data; `authors`/`contact` still `TODO`) and `own_recordings_card.json` (template: license, consent and limitations are `TODO`).
+
+Anonymization (stage 3) is not built: unless the card config says `anonymized: true`, the card opens with a NOT ANONYMIZED warning and the run prints it. Such a dataset is for internal experiments only, not for delivery.
+
+Train with the exported dataset (Ultralytics):
+
+```sh
+yolo detect train data=ml/datasets/processed/<name>/data.yaml model=yolo26n.pt imgsz=640
+```
+
+or `YOLO("yolo26n.pt").train(data="ml/datasets/processed/<name>/data.yaml", ...)`. `ml/scripts/train.py` uses `data="../datasets/data.yaml"`, resolved against the working directory: point that argument at the exported `data.yaml` (or copy the file there and keep its `train`/`val`/`test` entries relative to the dataset folder).
+
+| Path | Layer / responsibility |
+|---|---|
+| `domain/` | Pure rules: `data_yaml.py` (`render_data_yaml`), `checksums.py` (`render_checksums`), `validation.py` (`parse_label`, `validate_dataset`), `card_config.py` (`CardConfig`, `todo_fields`), `summary.py` (counts from the index, capture conditions from the manifest), `card.py` (`render_card`). No I/O. |
+| `adapters/` | I/O: `tree_scan.py` (split listing, Pillow header check), `files.py` (sha256, JSON in, atomic text out), `git_info.py` (`git rev-parse HEAD`, None without git). |
+| `application/export.py` | Use case: preconditions, processing record, `export_meta.json`, rendered files. |
+| `cli.py`, `__main__.py` | Argument parsing, warnings and exit codes (0 exported or valid; 1 precondition or validation failed; 2 unreadable inputs or invalid card config). |
+
+Tests mirror the layers under `tests/s10_export/`.
 
 ## Legacy audits and tools (`legacy/`)
 

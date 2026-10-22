@@ -1,0 +1,20 @@
+{
+  "name": "uclm",
+  "description": "UCLM 'Action recognition and object detection dataset for firearm-related actions' (Gun_Action_Recognition_Dataset): <class folder>/<video_id>/video.mp4 with a COCO label.json beside each labelled video.",
+  "source": "public",
+  "video_extensions": [".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"],
+  "video_id_rule": {"generic_file_stem": "video"},
+  "name_regex": "^[A-Za-z0-9]+_(?P<camera>C\\d+)_(?P<location>P\\d+)_(?P<subject>V\\d+)_.+$",
+  "category_map": {
+    "Handgun": "arma_de_fuego",
+    "Machine_Gun": "arma_de_fuego",
+    "Short_rifle": "arma_de_fuego",
+    "Knife": "cuchillo",
+    "No_Gun": "sin_objeto"
+  },
+  "category_resolution": ["folder", "name_prefix"],
+  "category_case_sensitive": true,
+  "labels": {"format": "coco", "file_name": "label.json", "location": "beside_video",
+             "frame_id_offset": 1, "coordinate_space": "declared_image_size"},
+  "acceptance": {"min_width": 640, "min_height": 480, "min_fps": 15}
+}
