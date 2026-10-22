@@ -16,7 +16,7 @@ ml/data_cleaning/
 ├── s02_redundancy/      stage 2: near-duplicate groups per video, over-pruning review
 ├── s05_import_labels/   stage 5 (import half): existing label files → per-frame labels and boxes
 ├── s07_quality/         stage 7: quality metrics, gates and HTML report before training
-├── s08_materialize/     (planned) train/val/test from index + labels
+├── s08_materialize/     stage 8: train/val/test (Ultralytics layout) with leakage checks
 ├── s10_export/          (planned) YOLO export, data.yaml, dataset card
 ├── profiles/            per-dataset JSON profiles (see profiles/README.md)
 ├── common/              code shared by stages (categories, profile loader, CSV, splits, review server)
@@ -43,6 +43,7 @@ License and consent are not tracked per video: they are stated only in the final
 | `s02_redundancy/` (stage 2) | Group near-identical frames within each video (pHash + thumbnail MSE) and mark all but the sharpest as `redundant`, except inside event windows. Report-only by default (`apply: false`); `s02_redundancy.review` measures over-pruning on 30 pairs judged by hand. |
 | `s05_import_labels/` (stage 5, import half) | Read the dataset's own label files (UCLM: COCO `label.json` beside each video) for every kept frame and write a versioned label table: `frames.csv` (label state per frame), `boxes.csv` (boxes in frame pixels, unified class) and `meta.json`. Pseudo-labelling / tracking (stage 5b) needs a trained model and is not built. |
 | `s07_quality/` (stage 7) | Quality report before training: coverage per split / camera / location / subject, class sufficiency vs Ultralytics guidance, background share, box area, tiny boxes and centre heatmaps, lighting spread, optional background complexity, integrity and process status. Writes `metrics.json` + a self-contained `quality_report.html`; stops (exit 1) when a blocking gate in `config/quality_gates.json` fails. |
+| `s08_materialize/` (stage 8) | Build `images/{train,val,test}` and `labels/{train,val,test}` from the split assignment (kept, selected, labelled frames only; YOLO labels with the `common/categories.py` class order; hardlinks by default) plus `materialized_index.csv`, and check leakage: video/location in one split and no identical file across splits (blocking), subject/camera across splits and cross-split pHash near-duplicates (warning), every class in every split (blocking). `--check-only` checks without writing. |
 
 Run: `python -m ml.data_cleaning.s00_register --input <videos root> --output <manifest.csv> [--profile uclm]`
 (`--environment` applies to every row of the run; `--source` and `--name-regex` override the profile.)
@@ -290,6 +291,48 @@ Exit codes: 0 no blocking gate failed (warnings allowed); 1 a blocking gate fail
 | `cli.py`, `__main__.py` | Argument parsing and exit codes only. |
 
 Tests mirror the layers under `tests/s07_quality/`.
+
+### `s08_materialize/` (stage 8: train / val / test with leakage checks)
+
+Builds the training tree from the frozen split assignment and checks leakage between splits. It only reports: frames are never moved between splits. Fix a blocking failure upstream by reassigning whole groups in `s00_split`, never single frames.
+
+Run: `python -m ml.data_cleaning.s08_materialize [--index ml/datasets/interim/frames_index.csv] [--frames-dir ml/datasets/interim/frames] [--labels-dir ml/datasets/labels/v1] [--redundancy ml/datasets/interim/redundancy_index.csv] [--manifest ...] [--assignment ...] [--config ml/data_cleaning/s08_materialize/config/materialize_config.json] [--output ml/datasets/processed/<name>] [--name dataset] [--link hardlink|copy] [--overwrite] [--check-only] [--report PATH]`
+
+Selection: frames with index `status == kept`; with `--redundancy`, only rows with `selected == true` (a kept frame missing from the redundancy index is an error). Every selected frame must be ready to train on: label state `positive`, `empty` or `negative`, box count consistent with the state, detection classes only, split equal to the assignment. Any other case (`unlabeled`, `missing_in_labels`, absent from the labels, `invalid_label_state`, `box_count_mismatch`, `unknown_class`, `split_mismatch`, `not_in_assignment`) is blocking: the frames are listed by reason and nothing is written.
+
+Output (Ultralytics layout):
+
+```text
+<output>/
+├── images/{train,val,test}/<frame_id>.jpg   hardlinks to the frames (copies with --link copy or across filesystems)
+├── labels/{train,val,test}/<frame_id>.txt   one "class cx cy w h" line per box, normalized to [0, 1], 6 decimals; empty file = no object
+├── materialized_index.csv                   frame_id, video_id, split, label_state, box_count, n_<class>, image/label rel path, sha256, phash
+├── leakage_report.json                      selection, per-split counts, checks, link counts, runtime
+└── .materialize_dataset                     marker: --overwrite only replaces a folder holding it
+```
+
+Class ids come from `common/categories.py` `DETECTION_CLASSES` (single source of truth, PROC-01): 0 `arma_de_fuego`, 1 `cuchillo`, 2 `objeto_no_peligroso`; `sin_objeto` frames get an empty label file. Hardlinks share the frame's inode, so never edit an output image in place. The output is never written inside the frames dir.
+
+Leakage checks (`config/materialize_config.json`):
+
+| Check | Status on failure | Rule |
+|---|---|---|
+| `group:<key>` for `blocking_group_keys` (`video_id`, `location_id`) | fail | each value in one split (`video_id` must always block) |
+| `group:<key>` for `warning_group_keys` (`subject_id`, `camera_id`) | warn | same rule; UCLM has subject `V1` and camera `C1` in every split, so these warn |
+| `identical_files` | fail | no image sha256 in two splits |
+| `near_duplicates` | warn | cross-split pairs with pHash Hamming <= `near_duplicate_max_hamming` (4), counted per split pair; `near_duplicate_sample` (50) pairs listed, drawn with `seed` (42). pHash is the stage-2 function; distances use numpy XOR + popcount in chunks |
+| `class_coverage` | fail | every detection class with boxes anywhere has boxes in every split |
+
+`--check-only` runs selection and checks without writing the tree (use it before materializing); `--report PATH` saves the JSON report in either mode. Exit codes: 0 no blocking failure (warnings allowed); 1 a frame not ready or a blocking check failed (nothing materialized); 2 unreadable inputs, invalid config or unsafe output (non-empty without `--overwrite`, no marker, inside or around the frames dir).
+
+| Path | Layer / responsibility |
+|---|---|
+| `domain/` | Pure rules: `selection.py` (`select_frames`, `SelectedFrame`, `Box`), `yolo.py` (YOLO lines, label text), `leakage.py` (group, identical-file, near-duplicate and class-coverage checks, per-split counts), `config.py` (`MaterializeConfig`, validation), `errors.py`. No I/O. |
+| `adapters/` | I/O: `fingerprint.py` (sha256 + stage-2 pHash), `output_tree.py` (marker-guarded output, hardlink/copy placement), `json_io.py` (config in, report out). |
+| `application/materialize.py` | Use case: select → fingerprint → check → write tree and index, report and summary lines. |
+| `cli.py`, `__main__.py` | Argument parsing and exit codes only. |
+
+Tests mirror the layers under `tests/s08_materialize/`.
 
 ## Legacy audits and tools (`legacy/`)
 
