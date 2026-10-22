@@ -17,7 +17,7 @@ ml/data_cleaning/
 ├── s05_import_labels/   stage 5 (import half): existing label files → per-frame labels and boxes
 ├── s07_quality/         stage 7: quality metrics, gates and HTML report before training
 ├── s08_materialize/     stage 8: train/val/test (Ultralytics layout) with leakage checks
-├── s10_export/          (planned) YOLO export, data.yaml, dataset card
+├── s10_export/          stage 10: validated export with data.yaml, dataset card, checksums
 ├── profiles/            per-dataset JSON profiles (see profiles/README.md)
 ├── common/              code shared by stages (categories, profile loader, CSV, splits, review server)
 ├── run.py               (planned) run stages X..Y with one command
@@ -44,6 +44,7 @@ License and consent are not tracked per video: they are stated only in the final
 | `s05_import_labels/` (stage 5, import half) | Read the dataset's own label files (UCLM: COCO `label.json` beside each video) for every kept frame and write a versioned label table: `frames.csv` (label state per frame), `boxes.csv` (boxes in frame pixels, unified class) and `meta.json`. Pseudo-labelling / tracking (stage 5b) needs a trained model and is not built. |
 | `s07_quality/` (stage 7) | Quality report before training: coverage per split / camera / location / subject, class sufficiency vs Ultralytics guidance, background share, box area, tiny boxes and centre heatmaps, lighting spread, optional background complexity, integrity and process status. Writes `metrics.json` + a self-contained `quality_report.html`; stops (exit 1) when a blocking gate in `config/quality_gates.json` fails. |
 | `s08_materialize/` (stage 8) | Build `images/{train,val,test}` and `labels/{train,val,test}` from the split assignment (kept, selected, labelled frames only; YOLO labels with the `common/categories.py` class order; hardlinks by default) plus `materialized_index.csv`, and check leakage: video/location in one split and no identical file across splits (blocking), subject/camera across splits and cross-split pHash near-duplicates (warning), every class in every split (blocking). `--check-only` checks without writing. |
+| `s10_export/` (stage 10) | Validate a materialized dataset (labels for every image and vice versa, YOLO lines in range, no empty split, classes in every split, readable images, index matches the tree) and write `data.yaml`, `DATASET_CARD.md` (license, consent, uses and limitations from a card config + counts, capture conditions, config hashes, quality gates and leakage), `checksums.sha256` and `export_meta.json`. Warns on every `TODO` card field and when images are not anonymized. `--check-only` validates without writing. |
 
 Run: `python -m ml.data_cleaning.s00_register --input <videos root> --output <manifest.csv> [--profile uclm]`
 (`--environment` applies to every row of the run; `--source` and `--name-regex` override the profile.)
@@ -333,6 +334,52 @@ Leakage checks (`config/materialize_config.json`):
 | `cli.py`, `__main__.py` | Argument parsing and exit codes only. |
 
 Tests mirror the layers under `tests/s08_materialize/`.
+
+### `s10_export/` (stage 10: export, version, document)
+
+Turns a `s08_materialize` output into a versioned, documented dataset ready to train on. It writes only the four files it owns, next to the tree; images and labels are never touched.
+
+Run: `python -m ml.data_cleaning.s10_export --dataset ml/datasets/processed/<name> [--card-config ml/data_cleaning/s10_export/config/uclm_card.json] [--quality-dir <folder with metrics.json>] [--labels-dir ml/datasets/labels/v1] [--manifest ml/datasets/interim/manifest.csv] [--version v1] [--check-only]`
+
+Preconditions (exit 1, nothing written): the folder holds the `.materialize_dataset` marker and a `leakage_report.json` without a failed check.
+
+Validation (exit 1 with the list, nothing written): every image has a label file and every label file an image; label lines are `class cx cy w h` with an integer class id in `0..2` and four numbers in [0, 1] (an empty file means no object); no split is empty; a class with boxes in one split has boxes in all of them; every image header opens with Pillow (no full decode); `materialized_index.csv` lists exactly the images on disk.
+
+Output, added to the dataset folder (re-running replaces only these):
+
+```text
+<dataset>/
+├── data.yaml          train/val/test folders, nc 3, names 0 arma_de_fuego, 1 cuchillo, 2 objeto_no_peligroso
+├── DATASET_CARD.md    summary, sources & license, consent, classes, counts per split x label state x class,
+│                      capture conditions (--manifest), processing (stage config hashes, key parameters),
+│                      quality gates (--quality-dir), leakage checks, limitations, uses, how to reproduce
+├── checksums.sha256   sha256 of every image and label, sorted, relative paths: `sha256sum -c checksums.sha256`
+└── export_meta.json   version, created_at (UTC), git commit, profile (from --labels-dir meta.json),
+                       config paths + sha256 per stage, counts, quality gate summary, leakage status
+```
+
+`data.yaml` has no `path` key on purpose: Ultralytics resolves a relative `path` that exists against the working directory (so `path: .` would only work when training from the dataset folder), while without it the root is the folder holding `data.yaml`. The dataset can be moved and trained from anywhere.
+
+The card config (`config/<name>_card.json`) holds the fields only people can fill: `title`, `version`, `sources` (list of `name`, `url_or_reference`, `license`, `notes`), `consent` (text or `null`), `intended_use`, `out_of_scope_use`, `authors`, `contact`, `anonymized` (bool), `known_limitations` (list). Validation is strict (unknown or missing keys, wrong types: exit 2). License and consent are stated only here, never tracked per video. Every text containing `TODO` prints a warning and is listed at the top of the card. Shipped: `uclm_card.json` (CC BY-NC 3.0, Mendeley Data; `authors`/`contact` still `TODO`) and `own_recordings_card.json` (template: license, consent and limitations are `TODO`).
+
+Anonymization (stage 3) is not built: unless the card config says `anonymized: true`, the card opens with a NOT ANONYMIZED warning and the run prints it. Such a dataset is for internal experiments only, not for delivery.
+
+Train with the exported dataset (Ultralytics):
+
+```sh
+yolo detect train data=ml/datasets/processed/<name>/data.yaml model=yolo26n.pt imgsz=640
+```
+
+or `YOLO("yolo26n.pt").train(data="ml/datasets/processed/<name>/data.yaml", ...)`. `ml/scripts/train.py` uses `data="../datasets/data.yaml"`, resolved against the working directory: point that argument at the exported `data.yaml` (or copy the file there and keep its `train`/`val`/`test` entries relative to the dataset folder).
+
+| Path | Layer / responsibility |
+|---|---|
+| `domain/` | Pure rules: `data_yaml.py` (`render_data_yaml`), `checksums.py` (`render_checksums`), `validation.py` (`parse_label`, `validate_dataset`), `card_config.py` (`CardConfig`, `todo_fields`), `summary.py` (counts from the index, capture conditions from the manifest), `card.py` (`render_card`). No I/O. |
+| `adapters/` | I/O: `tree_scan.py` (split listing, Pillow header check), `files.py` (sha256, JSON in, atomic text out), `git_info.py` (`git rev-parse HEAD`, None without git). |
+| `application/export.py` | Use case: preconditions, processing record, `export_meta.json`, rendered files. |
+| `cli.py`, `__main__.py` | Argument parsing, warnings and exit codes (0 exported or valid; 1 precondition or validation failed; 2 unreadable inputs or invalid card config). |
+
+Tests mirror the layers under `tests/s10_export/`.
 
 ## Legacy audits and tools (`legacy/`)
 

@@ -1,0 +1,21 @@
+{
+  "title": "Own recordings weapon detection frames (curated)",
+  "version": "v1",
+  "sources": [
+    {
+      "name": "Team recordings (own_recordings profile)",
+      "url_or_reference": "Internal recordings; storage location TODO",
+      "license": "TODO: license under which the team may use and share these recordings",
+      "notes": "Named <class>_C<cam>_P<location>_V<person>_T<take>.mp4."
+    }
+  ],
+  "consent": "TODO: describe the signed consent of every recorded person (who signed, what uses it covers, where the forms are kept, how to withdraw).",
+  "intended_use": "Academic research on weapon detection in CCTV footage: training and evaluating object detectors in internal experiments.",
+  "out_of_scope_use": "Any use not covered by the participants' consent; identifying, profiling or tracking people; publication or delivery while faces are not anonymized.",
+  "authors": "TODO",
+  "contact": "TODO",
+  "anonymized": false,
+  "known_limitations": [
+    "TODO: fill in after running s07_quality and s08_materialize on the recordings."
+  ]
+}
