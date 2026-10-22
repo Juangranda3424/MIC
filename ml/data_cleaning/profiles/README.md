@@ -30,6 +30,11 @@ Validation is strict: unknown keys, missing required keys, wrong types and unsup
 | `labels.frame_id_offset` | no | Default `0`. Non-negative integer: the label image id of a frame is `source_frame + frame_id_offset` (`source_frame` is 0-based). UCLM: `1`. |
 | `labels.coordinate_space` | no | Default `"declared_image_size"`: box pixels refer to the width/height the label file declares for the image and are scaled to the extracted frame size. `"native"`: box pixels already are frame pixels (no scaling). UCLM: `declared_image_size` (verified: the declared size is the real video size, 640x480 for C1 and 1920x1080 for C2, and C2 boxes reach x+w 1918.5, y+h 1078.5). |
 | `acceptance` | yes | `{"min_width": int, "min_height": int, "min_fps": number}`; videos below them are excluded (`low_resolution`, `low_fps`). |
+| `input_kind` | no | Default `"video"`: the input is video files (ffprobe, ffmpeg). `"frames"`: the input is image sequences, one segment of images per "video" (no ffprobe, no ffmpeg); requires `frames`. Every shipped profile is `video`. |
+| `frames` | with `frames` only | Only allowed (and required) when `input_kind` is `"frames"`: `{"file_regex": ..., "image_extensions": [...], "fps": number}`. With `"frames"`, `labels` must be `null` (label import for images is not built yet) and `video_extensions` / `video_id_rule` are required but unused. |
+| `frames.file_regex` | yes | Regex matched against the whole file stem. Named groups `segment` (the video id) and `frame` (digits: the frame number `N`, which becomes `source_frame`) are required; no other named groups. Example: `"^(?P<segment>.+)_frame_(?P<frame>\\d+)$"` for `Cam1-From09-23-00To10-03-25_Segment_0_x264_frame_12.jpg`. |
+| `frames.image_extensions` | yes | Non-empty list of lowercase extensions with the dot, e.g. `[".jpg"]`. Matching ignores the file's case; other files (e.g. `.xml`) are ignored. |
+| `frames.fps` | yes | Declared frame rate of the sequences, a number `> 0`. It is the manifest `fps` (checked against `acceptance.min_fps`), `duration_s = image count / fps` and `t_s = N / fps`. |
 
 ## Add a dataset
 

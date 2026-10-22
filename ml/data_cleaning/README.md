@@ -88,14 +88,16 @@ License and consent are not tracked per video: they are stated only in the final
 Run: `python -m ml.data_cleaning.s00_register --input <videos root> --output <manifest.csv> [--profile uclm]`
 (`--environment` applies to every row of the run; `--source` and `--name-regex` override the profile.)
 
+Image sequences: with a profile whose `input_kind` is `frames` (see [profiles/README.md](profiles/README.md)) the input is a folder of images named like `<segment>_frame_<N>.jpg` and no ffprobe runs. Each segment becomes one manifest row with the same columns: `video_id` = segment id, `rel_path` = folder that holds its images relative to `--input` (`.` for a flat folder), `fps` = the profile's declared `frames.fps`, `width`/`height` from the first image (a different size in the set is warned on stderr), `duration_s` = image count / fps, `codec` = image format (`jpeg`), `sha256` = sha256 over the sorted per-image sha256 hex digests, one per line (independent of file names and order). Category resolution and acceptance rules are the same as for videos: a flat folder has no top-level folder, so the category comes from the name prefix only and an unmapped prefix gives `excluded` / `unknown_category`. Images whose name does not match `frames.file_regex` are warned and ignored; an unreadable image makes its segment `unreadable`. `has_label_json` is always `false`.
+
 ### `s00_register/` layout
 
 | Path | Layer / responsibility |
 |---|---|
 | `domain/` | Pure rules: `categories.py` (raw label → unified category, resolution order; the categories themselves live in `common/categories.py`), `naming.py` (name regex, take), `criteria.py` (`evaluate_row` with the profile minimums), `video_record.py` (`VideoRecord`, `COLUMNS`). No I/O; profile values arrive as arguments. |
-| `ports.py` | `VideoProbe` / `ProbeResult` contracts. |
-| `adapters/` | I/O: `ffprobe_probe.py`, `filesystem.py` (scan by extension, sha256, video id, label file), `csv_manifest.py`. |
-| `application/build_manifest.py` | Use case: scan → probe → dedup → status driven by a `DatasetProfile`, plus summary lines. |
+| `ports.py` | `VideoProbe` / `FrameSetProbe` / `ProbeResult` contracts. |
+| `adapters/` | I/O: `ffprobe_probe.py`, `image_probe.py` (Pillow headers of an image set), `filesystem.py` (scan by extension, sha256, video id, label file, image sets and set hash), `csv_manifest.py`. |
+| `application/build_manifest.py` | Use case: scan → probe → dedup → status driven by a `DatasetProfile` (videos or image segments), plus summary lines. |
 | `cli.py`, `__main__.py` | Argument parsing, profile loading (`--profile`) and exit codes only. |
 
 Tests mirror the layers under `tests/s00_register/`.
@@ -142,7 +144,9 @@ Tests mirror the layers under `tests/s00_split/`.
 
 Samples every video that has a split (accepted rows of `manifest.csv` joined with `split_assignment.csv`) at a fixed fps, computes per-frame metrics and classifies each frame.
 
-Run: `python -m ml.data_cleaning.s01_extract --input <raw videos root> [--manifest ml/datasets/interim/manifest.csv] [--assignment ml/datasets/interim/split_assignment.csv] [--config ml/data_cleaning/s01_extract/config/extract_config.json] [--frames-dir ml/datasets/interim/frames] [--index ml/datasets/interim/frames_index.csv] [--overwrite] [--limit N]`
+Run: `python -m ml.data_cleaning.s01_extract --input <raw videos root> [--manifest ml/datasets/interim/manifest.csv] [--assignment ml/datasets/interim/split_assignment.csv] [--config ml/data_cleaning/s01_extract/config/extract_config.json] [--frames-dir ml/datasets/interim/frames] [--index ml/datasets/interim/frames_index.csv] [--profile uclm] [--overwrite] [--limit N]`
+
+`--profile` (default `uclm`) picks the extractor from the profile's `input_kind`: `video` samples each video with ffmpeg; `frames` (image sequences) runs no ffmpeg and copies (never links) the images of each segment from the folder in the manifest `rel_path` to `frames/<segment>/<segment>_f<N>.<ext>`, without re-encoding (`jpeg_quality` does not apply). For images, `source_frame` is the frame number `N` from the file name, `t_s = N / fps` (manifest fps = declared fps), the sampling step counts the images present (gaps in the numbering are skipped) and `diff_prev` compares with the previous available image of the same segment. Metrics, discard/flag rules and the index columns are the same.
 
 Outputs:
 - `ml/datasets/interim/frames/<video_id>/<video_id>_f<source_frame>.jpg` (the dir holds a `.extract_frames` marker; `--overwrite` only deletes a dir with that marker).
@@ -179,7 +183,7 @@ Calibration of the flag thresholds (`python -m ml.data_cleaning.s01_extract.cali
 |---|---|
 | `domain/` | Pure rules: `metrics.py` (`FrameMetrics`, `compute_metrics`), `rules.py` (keep/discard and flags), `config.py` (`ExtractConfig`, validation), `sampling.py` (frame step), `calibration.py` (split filter, stratified sample, judgment parsing/update, threshold fit), `errors.py`. No I/O. |
 | `ports.py` | `FrameExtractor` / `FrameLoader` contracts. |
-| `adapters/` | I/O: `ffmpeg_extractor.py`, `image_loader.py` (Pillow), `csv_io.py`, `json_config.py`, `calibration_io.py` (sample CSV atomic save, flags write), `review_server.py` + `review_page.html` (local review page). |
+| `adapters/` | I/O: `ffmpeg_extractor.py`, `image_sequence.py` (copies the images of a segment for `input_kind: frames`), `image_loader.py` (Pillow), `csv_io.py`, `json_config.py`, `calibration_io.py` (sample CSV atomic save, flags write), `review_server.py` + `review_page.html` (local review page). |
 | `application/` | Use cases: `extract_frames.py` (plan → extract → classify → index rows, summary), `calibrate.py` (build sample, set judgment, fit flags, report lines). |
 | `cli.py`, `__main__.py`, `calibrate/` | Argument parsing and exit codes only. |
 

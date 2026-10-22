@@ -185,5 +185,108 @@ class LoadProfileTest(unittest.TestCase):
             self.assertEqual(profile.name, path.stem, path)
 
 
+FRAME_REGEX = r"^(?P<segment>.+)_frame_(?P<frame>\d+)$"
+
+
+def frames_dict() -> dict:
+    """Return a valid image-sequence (``input_kind: frames``) profile as a plain dict."""
+    data = valid_dict()
+    data["labels"] = None
+    data["input_kind"] = "frames"
+    data["frames"] = {"file_regex": FRAME_REGEX, "image_extensions": [".jpg", ".png"], "fps": 2}
+    return data
+
+
+def frames_with(path: tuple, value) -> dict:
+    """Return ``frames_dict()`` with the value at ``path`` replaced (or deleted when value is ...)."""
+    data = frames_dict()
+    target = data
+    for key in path[:-1]:
+        target = target[key]
+    if value is ...:
+        del target[path[-1]]
+    else:
+        target[path[-1]] = value
+    return data
+
+
+class InputKindTest(unittest.TestCase):
+    def assertInvalid(self, data: dict, fragment: str):
+        with self.assertRaises(ValueError) as ctx:
+            DatasetProfile.from_dict(data)
+        self.assertIn(fragment, str(ctx.exception))
+
+    def test_default_is_video_and_json_form_unchanged(self):
+        profile = DatasetProfile.from_dict(valid_dict())
+        self.assertEqual(profile.input_kind, "video")
+        self.assertIsNone(profile.frames)
+        self.assertNotIn("input_kind", profile.to_dict())
+        self.assertNotIn("frames", profile.to_dict())
+        self.assertEqual(load_profile("uclm").input_kind, "video")
+        self.assertEqual(load_profile("own_recordings").input_kind, "video")
+
+    def test_explicit_video_is_accepted(self):
+        profile = DatasetProfile.from_dict(with_change(("input_kind",), "video"))
+        self.assertEqual(profile.input_kind, "video")
+        self.assertIsNone(profile.frames)
+
+    def test_valid_frames_profile_round_trips(self):
+        profile = DatasetProfile.from_dict(frames_dict())
+        self.assertEqual(profile.input_kind, "frames")
+        self.assertEqual(profile.frames.file_regex, FRAME_REGEX)
+        self.assertEqual(profile.frames.image_extensions, (".jpg", ".png"))
+        self.assertEqual(profile.frames.fps, 2)
+        self.assertEqual(profile.to_dict(), frames_dict())
+        self.assertEqual(DatasetProfile.from_dict(profile.to_dict()), profile)
+
+    def test_fractional_fps_accepted(self):
+        self.assertEqual(DatasetProfile.from_dict(frames_with(("frames", "fps"), 2.5)).frames.fps, 2.5)
+
+    def test_bad_input_kind_rejected(self):
+        self.assertInvalid(with_change(("input_kind",), "images"), "input_kind")
+        self.assertInvalid(with_change(("input_kind",), None), "input_kind")
+
+    def test_frames_spec_required_only_for_frames(self):
+        self.assertInvalid(frames_with(("frames",), ...), "frames")
+        self.assertInvalid(frames_with(("frames",), None), "frames")
+        video_with_frames = frames_with(("input_kind",), "video")
+        self.assertInvalid(video_with_frames, "frames")
+        no_kind = frames_with(("input_kind",), ...)
+        self.assertInvalid(no_kind, "frames")
+
+    def test_frames_keys_checked(self):
+        self.assertInvalid(frames_with(("frames", "extra"), 1), "unknown key")
+        self.assertInvalid(frames_with(("frames", "fps"), ...), "missing key")
+        self.assertInvalid(frames_with(("frames", "file_regex"), ...), "missing key")
+        self.assertInvalid(frames_with(("frames", "image_extensions"), ...), "missing key")
+        self.assertInvalid(frames_with(("frames",), ["x"]), "frames")
+
+    def test_bad_file_regex_rejected(self):
+        self.assertInvalid(frames_with(("frames", "file_regex"), "(unclosed"), "frames.file_regex")
+        self.assertInvalid(frames_with(("frames", "file_regex"), ""), "frames.file_regex")
+        self.assertInvalid(frames_with(("frames", "file_regex"), r"^(?P<segment>.+)_\d+$"),
+                           "frames.file_regex")
+        self.assertInvalid(frames_with(("frames", "file_regex"), r"^(?P<frame>\d+)$"),
+                           "frames.file_regex")
+        self.assertInvalid(
+            frames_with(("frames", "file_regex"), r"^(?P<segment>.+)_(?P<cam>C\d)_(?P<frame>\d+)$"),
+            "cam")
+
+    def test_bad_image_extensions_rejected(self):
+        self.assertInvalid(frames_with(("frames", "image_extensions"), []), "frames.image_extensions")
+        self.assertInvalid(frames_with(("frames", "image_extensions"), ".jpg"), "frames.image_extensions")
+        self.assertInvalid(frames_with(("frames", "image_extensions"), ["JPG"]), "frames.image_extensions")
+        self.assertInvalid(frames_with(("frames", "image_extensions"), [".JPG"]), "frames.image_extensions")
+
+    def test_bad_fps_rejected(self):
+        for value in (0, -1, True, "2", None):
+            with self.subTest(fps=value):
+                self.assertInvalid(frames_with(("frames", "fps"), value), "frames.fps")
+
+    def test_labels_not_supported_with_frames_yet(self):
+        data = frames_with(("labels",), valid_dict()["labels"])
+        self.assertInvalid(data, "labels")
+
+
 if __name__ == "__main__":
     unittest.main()
