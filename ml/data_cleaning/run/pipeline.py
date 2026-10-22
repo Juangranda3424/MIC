@@ -176,8 +176,11 @@ def pipeline_path(name_or_path: str) -> Path:
     return path
 
 
-def load_pipeline(name_or_path: str) -> PipelineConfig:
-    """Load and validate a pipeline by bare name (``"uclm"``) or path to a .json file."""
+def load_pipeline(name_or_path: str, raw_input: str | None = None) -> PipelineConfig:
+    """Load and validate a pipeline by bare name (``"uclm"``) or path to a .json file.
+
+    ``raw_input``, when given, replaces the file's value before validation.
+    """
     path = pipeline_path(name_or_path)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -185,6 +188,8 @@ def load_pipeline(name_or_path: str) -> PipelineConfig:
         raise ValueError(f"cannot read pipeline {path}: {exc}") from exc
     except json.JSONDecodeError as exc:
         raise ValueError(f"pipeline {path} is not valid JSON: {exc}") from exc
+    if raw_input is not None and isinstance(data, dict):
+        data["raw_input"] = raw_input
     return PipelineConfig.from_dict(data, source=path.resolve())
 
 

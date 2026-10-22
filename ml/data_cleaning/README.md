@@ -28,7 +28,7 @@ A pipeline file (`pipelines/<name>.json`, or `--pipeline path/to/file.json`) is 
 {
   "name": "uclm",
   "profile": "uclm",
-  "raw_input": "/path/to/Gun_Action_Recognition_Dataset",
+  "raw_input": "ml/datasets/raw/Gun_Action_Recognition_Dataset",
   "data_root": "ml/datasets",
   "labels_version": "v1",
   "dataset_name": "uclm_v1",
@@ -37,7 +37,7 @@ A pipeline file (`pipelines/<name>.json`, or `--pipeline path/to/file.json`) is 
 }
 ```
 
-`profile` and `card_config` are names (`profiles/<name>.json`, `s10_export/config/<name>_card.json`) or paths; relative paths are taken from the repository root. `data_root` defaults to `ml/datasets`, and every stage path is derived from it with the stage defaults: `interim/{manifest.csv, split_assignment.csv, frames/, frames_index.csv, redundancy_index.csv}`, `labels/<labels_version>/`, `reports/<labels_version>/`, `processed/<dataset_name>/`. `extra_args` (optional) are appended verbatim to a stage's arguments, after the derived ones, so they can also override them (argparse keeps the last value), e.g. `"s00_split": ["--config", "path/to/split_groups.json"]`. Stage configs (split groups, extract, redundancy, gates, materialize) are the stage defaults unless overridden that way. Shipped: `uclm` and `own_recordings` (its `raw_input` is an `EDIT_ME` placeholder that must be edited; it also needs its own split config and labels).
+`profile` and `card_config` are names (`profiles/<name>.json`, `s10_export/config/<name>_card.json`) or paths; relative paths are taken from the repository root. `data_root` defaults to `ml/datasets`, and every stage path is derived from it with the stage defaults: `interim/{manifest.csv, split_assignment.csv, frames/, frames_index.csv, redundancy_index.csv}`, `labels/<labels_version>/`, `reports/<labels_version>/`, `processed/<dataset_name>/`. `extra_args` (optional) are appended verbatim to a stage's arguments, after the derived ones, so they can also override them (argparse keeps the last value), e.g. `"s00_split": ["--config", "path/to/split_groups.json"]`. Stage configs (split groups, extract, redundancy, gates, materialize) are the stage defaults unless overridden that way. Shipped: `uclm` (raw videos expected in the git-ignored `ml/datasets/raw/Gun_Action_Recognition_Dataset`) and `own_recordings` (its `raw_input` is an `EDIT_ME` placeholder; it also needs its own split config and labels). `--raw-input DIR` replaces `raw_input` for one run without editing the file, e.g. `python -m ml.data_cleaning.run --pipeline uclm --raw-input ~/Downloads/Gun_Action_Recognition_Dataset`.
 
 Add a dataset: (1) a profile in `profiles/` ([profiles/README.md](profiles/README.md)), (2) a card config in `s10_export/config/<name>_card.json`, (3) a pipeline file in `pipelines/<name>.json`; then `python -m ml.data_cleaning.run --pipeline <name> --dry-run`.
 

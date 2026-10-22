@@ -1,11 +1,12 @@
 """CLI: run the curation pipeline from raw videos to an exported dataset with one command.
 
 Usage:
-    python -m ml.data_cleaning.run --pipeline uclm [--from STAGE] [--to STAGE] \\
-        [--dry-run] [--overwrite]
+    python -m ml.data_cleaning.run --pipeline uclm [--raw-input DIR] [--from STAGE] \\
+        [--to STAGE] [--dry-run] [--overwrite]
 
 ``--pipeline`` is a name under ``ml/data_cleaning/pipelines/`` or a path to a
-.json file. Stages run in a fixed order (s00_register, s00_split, s01_extract,
+.json file. ``--raw-input`` replaces the pipeline's ``raw_input`` (the folder
+that holds the raw videos) for this run. Stages run in a fixed order (s00_register, s00_split, s01_extract,
 s02_redundancy, s05_import_labels, s07_quality, s08_materialize, s10_export);
 ``--from``/``--to`` select an inclusive range. ``--overwrite`` reaches only the
 stages that accept it (s01_extract, s05_import_labels, s08_materialize).
@@ -30,6 +31,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--pipeline", required=True,
                         help="Pipeline name (pipelines/<name>.json) or path to a .json file.")
+    parser.add_argument("--raw-input", default=None, metavar="DIR",
+                        help="Folder with the raw videos; overrides the pipeline's raw_input.")
     parser.add_argument("--from", dest="start", default=None, metavar="STAGE",
                         help=f"First stage to run (default {STAGES[0]}).")
     parser.add_argument("--to", dest="end", default=None, metavar="STAGE",
@@ -46,7 +49,7 @@ def main(argv: list[str] | None = None,
     """Run the selected stages; ``runners`` (stage -> main) is injectable for tests."""
     args = parse_args(argv)
     try:
-        config = load_pipeline(args.pipeline)
+        config = load_pipeline(args.pipeline, raw_input=args.raw_input)
         stages = select_stages(args.start, args.end)
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

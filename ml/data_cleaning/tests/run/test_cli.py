@@ -40,6 +40,23 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("unknown stage", err)
 
+    def test_raw_input_option_overrides_the_pipeline_value(self):
+        code, out, err = call(["--pipeline", "uclm", "--dry-run", "--raw-input", "/videos/uclm"])
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("python -m ml.data_cleaning.s00_register --input /videos/uclm ", out)
+        self.assertIn("python -m ml.data_cleaning.s01_extract --input /videos/uclm ", out)
+
+    def test_raw_input_option_replaces_a_placeholder(self):
+        code, out, err = call(["--pipeline", "own_recordings", "--dry-run",
+                               "--raw-input", "/videos/own"])
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("python -m ml.data_cleaning.s00_register --input /videos/own ", out)
+
+    def test_without_raw_input_the_pipeline_value_is_used(self):
+        code, out, _ = call(["--pipeline", "uclm", "--dry-run", "--to", "s00_register"])
+        self.assertEqual(code, 0)
+        self.assertIn("ml/datasets/raw/Gun_Action_Recognition_Dataset", out)
+
     def test_invalid_pipeline_exits_2(self):
         code, _, err = call(["--pipeline", "own_recordings", "--dry-run"])
         self.assertEqual(code, 2)

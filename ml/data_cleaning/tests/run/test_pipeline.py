@@ -92,6 +92,15 @@ class ConfigValidationTest(unittest.TestCase):
         self.assertEqual(config.profile, "uclm")
         self.assertEqual(config.data_root, PROJECT_ROOT / "ml/datasets")
         self.assertEqual(config.source, PIPELINES_DIR / "uclm.json")
+        self.assertEqual(config.raw_input,
+                         PROJECT_ROOT / "ml/datasets/raw/Gun_Action_Recognition_Dataset")
+
+    def test_load_pipeline_raw_input_override(self):
+        self.assertEqual(load_pipeline("uclm", raw_input="/videos").raw_input, Path("/videos"))
+        self.assertEqual(load_pipeline("own_recordings", raw_input="raw/own").raw_input,
+                         PROJECT_ROOT / "raw/own")
+        with self.assertRaisesRegex(ValueError, "placeholder"):
+            load_pipeline("own_recordings")
 
     def test_load_by_path_and_errors(self):
         with tempfile.TemporaryDirectory() as tmp:

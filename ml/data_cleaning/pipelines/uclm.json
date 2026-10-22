@@ -2,7 +2,7 @@
   "name": "uclm",
   "description": "UCLM Gun_Action_Recognition_Dataset: raw videos to the exported YOLO dataset uclm_v1 under ml/datasets.",
   "profile": "uclm",
-  "raw_input": "/home/carlosdev/Descargas/Action recognition and object detection dataset for firearm-related actions/Gun_Action_Recognition_Dataset",
+  "raw_input": "ml/datasets/raw/Gun_Action_Recognition_Dataset",
   "data_root": "ml/datasets",
   "labels_version": "v1",
   "dataset_name": "uclm_v1",
