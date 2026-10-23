@@ -214,6 +214,8 @@ The thresholds come from `legacy/audit_duplicates.py` (Hamming 4; MSE on 128x128
 
 Report-only vs apply: with `apply: false` (default) every row keeps `selected=true` and downstream stages use every frame; the `redundant` column is only a measurement. The flow says measure before deciding, because over-pruning removes rare cases. Switch `apply` to `true` (then `selected=false` on redundant rows) only after the review below shows an acceptable over-pruning rate, re-run the stage and commit the config.
 
+Mock Attack (`profiles/mock_attack.json`) has its own config, `s02_redundancy/config/redundancy_config_mock_attack.json` (`max_mse` 1.2, `apply: true`); pass it with `--config`. Its 2 fps fixed cameras give near-empty pairs with MSE below 1.5 when nothing changes, while every pair judged different had MSE 4.5 or more, so the default 25 pruned real changes (43.3% over-pruning on 30 pairs). UCLM keeps the default config.
+
 Exit codes: 0 ok; 1 an unreadable frame or a config rule broke; 2 unreadable or invalid inputs (missing file or column, bad JSON, invalid event windows).
 
 Over-pruning review (`python -m ml.data_cleaning.s02_redundancy.review`, same shape as `s01_extract.calibrate`):
