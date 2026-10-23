@@ -283,9 +283,61 @@ class InputKindTest(unittest.TestCase):
             with self.subTest(fps=value):
                 self.assertInvalid(frames_with(("frames", "fps"), value), "frames.fps")
 
-    def test_labels_not_supported_with_frames_yet(self):
+    def test_coco_beside_video_labels_rejected_with_frames(self):
         data = frames_with(("labels",), valid_dict()["labels"])
-        self.assertInvalid(data, "labels")
+        self.assertInvalid(data, "labels.location")
+
+
+VOC_LABELS = {"format": "voc", "location": "beside_image",
+              "coordinate_space": "declared_image_size"}
+
+
+class VocLabelsTest(unittest.TestCase):
+    def assertInvalid(self, data: dict, fragment: str):
+        with self.assertRaises(ValueError) as ctx:
+            DatasetProfile.from_dict(data)
+        self.assertIn(fragment, str(ctx.exception))
+
+    def test_voc_beside_image_with_frames_round_trips(self):
+        data = frames_with(("labels",), dict(VOC_LABELS))
+        profile = DatasetProfile.from_dict(data)
+        labels = profile.labels
+        self.assertEqual((labels.format, labels.location, labels.file_name),
+                         ("voc", "beside_image", None))
+        self.assertEqual((labels.frame_id_offset, labels.coordinate_space),
+                         (0, "declared_image_size"))
+        self.assertEqual(profile.to_dict()["labels"], {**VOC_LABELS, "frame_id_offset": 0})
+        self.assertEqual(DatasetProfile.from_dict(profile.to_dict()), profile)
+
+    def test_coco_json_form_unchanged(self):
+        self.assertEqual(DatasetProfile.from_dict(valid_dict()).to_dict()["labels"],
+                         valid_dict()["labels"])
+        self.assertEqual(load_profile("uclm").to_dict()["labels"],
+                         {"format": "coco", "file_name": "label.json", "location": "beside_video",
+                          "frame_id_offset": 1, "coordinate_space": "declared_image_size"})
+
+    def test_format_and_location_must_pair(self):
+        self.assertInvalid(frames_with(("labels",), {**VOC_LABELS, "format": "coco"}),
+                           "labels.format")
+        self.assertInvalid(with_change(("labels", "format"), "voc"), "labels.format")
+
+    def test_beside_image_only_with_frames_input(self):
+        data = with_change(("labels",), dict(VOC_LABELS))
+        self.assertInvalid(data, "labels.location")
+
+    def test_file_name_required_beside_video_and_rejected_beside_image(self):
+        self.assertInvalid(with_change(("labels", "file_name"), ...), "labels.file_name")
+        self.assertInvalid(frames_with(("labels",), {**VOC_LABELS, "file_name": "a.xml"}),
+                           "labels.file_name")
+
+    def test_frame_id_offset_not_allowed_beside_image(self):
+        self.assertInvalid(frames_with(("labels",), {**VOC_LABELS, "frame_id_offset": 1}),
+                           "labels.frame_id_offset")
+
+    def test_mock_attack_imports_voc_beside_each_image(self):
+        labels = load_profile("mock_attack").labels
+        self.assertEqual((labels.format, labels.location, labels.coordinate_space),
+                         ("voc", "beside_image", "declared_image_size"))
 
 
 class DefaultCategoryTest(unittest.TestCase):
@@ -335,7 +387,7 @@ class MockAttackProfileTest(unittest.TestCase):
             "Handgun": "arma_de_fuego", "Short_rifle": "arma_de_fuego", "Knife": "cuchillo",
         })
         self.assertEqual(profile.default_category, "arma_de_fuego")
-        self.assertIsNone(profile.labels)
+        self.assertEqual((profile.labels.format, profile.labels.location), ("voc", "beside_image"))
         self.assertEqual(profile.acceptance.min_fps, 2)
 
     def test_mock_attack_name_metadata(self):

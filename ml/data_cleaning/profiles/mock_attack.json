@@ -13,7 +13,7 @@
   "category_resolution": ["folder", "name_prefix"],
   "category_case_sensitive": true,
   "default_category": "arma_de_fuego",
-  "labels": null,
+  "labels": {"format": "voc", "location": "beside_image", "coordinate_space": "declared_image_size"},
   "acceptance": {"min_width": 640, "min_height": 480, "min_fps": 2},
   "input_kind": "frames",
   "frames": {"file_regex": "^(?P<segment>.+)_frame_(?P<frame>\\d+)$", "image_extensions": [".jpg"], "fps": 2}

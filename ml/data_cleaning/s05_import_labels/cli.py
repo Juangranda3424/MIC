@@ -2,11 +2,13 @@
 
 For every kept frame, the label file beside its video (profile ``labels``
 block; UCLM: COCO ``label.json``) is looked up at image id
-``source_frame + frame_id_offset``. Class names map to unified categories
+``source_frame + frame_id_offset``; with image-sequence input (``mock_attack``:
+VOC, ``location: beside_image``) each frame reads the xml beside its image. Class names map to unified categories
 through the profile category map; boxes are scaled to the frame size when the
 profile says so (``coordinate_space``), clipped to the frame and dropped when
 their area is below 1 px. No-label videos are ``negative`` (category
-``sin_objeto``) or ``unlabeled`` (any other category: label by hand).
+``sin_objeto``) or ``unlabeled`` (any other category: label by hand); a frame
+without its VOC xml is ``missing_in_labels``.
 
 Outputs go to ``<output-dir>/<version>/``: ``frames.csv``, ``boxes.csv`` and
 ``meta.json``. An existing version is never replaced without ``--overwrite``;
@@ -37,11 +39,14 @@ from ..common.csv_io import read_rows
 from ..common.profile import load_profile
 from .adapters.coco_reader import read_coco
 from .adapters.output_store import version_dir, write_version
+from .adapters.voc_reader import find_voc_files, read_voc
 from .application.import_labels import (
     BOX_COLUMNS, FRAME_COLUMNS, INDEX_COLUMNS, MANIFEST_COLUMNS, build_meta, import_labels,
     summary_lines,
 )
 from .ports import LabelReader
+
+READERS: dict[str, LabelReader] = {"coco": read_coco, "voc": read_voc}
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 INTERIM = PROJECT_ROOT / "ml/datasets/interim"
@@ -68,8 +73,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv: list[str] | None = None, reader: LabelReader = read_coco) -> int:
-    """Run the import end to end; return the exit code (see module docstring)."""
+def main(argv: list[str] | None = None, reader: LabelReader | None = None) -> int:
+    """Run the import end to end; return the exit code (see module docstring).
+
+    ``reader`` defaults to the reader of the profile's ``labels.format``.
+    """
     args = parse_args(argv)
     started = time.monotonic()
     try:
@@ -77,7 +85,9 @@ def main(argv: list[str] | None = None, reader: LabelReader = read_coco) -> int:
         target = version_dir(args.output_dir, args.version, args.input, args.overwrite)
         manifest = read_rows(args.manifest, MANIFEST_COLUMNS, "manifest")
         index = read_rows(args.index, INDEX_COLUMNS, "frames index")
-        result = import_labels(index, manifest, args.input, profile, reader)
+        if profile.labels is not None and reader is None:
+            reader = READERS[profile.labels.format]
+        result = import_labels(index, manifest, args.input, profile, reader, find_voc_files)
     except (OSError, ValueError) as exc:  # ImportLabelsError and JSON errors are ValueErrors
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2

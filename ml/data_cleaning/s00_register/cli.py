@@ -21,7 +21,9 @@ video-level ``status`` (accepted / pending_label / excluded) with an
 Image sequences: with a profile whose ``input_kind`` is ``frames`` the input
 is a folder of images (``<segment>_frame_<N>.jpg``) and no ffprobe runs; each
 segment is one row (fps declared by the profile, size from the images,
-sha256 over the sorted per-image sha256s). See the profiles README.
+sha256 over the sorted per-image sha256s). With a VOC ``labels`` block a
+segment has ``has_label_json=true`` only when every image has its xml beside
+it. See the profiles README.
 
 The input root is strictly read-only; the output must live outside of it.
 

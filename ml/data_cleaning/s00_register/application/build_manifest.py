@@ -154,7 +154,9 @@ def _frame_set_records(root: Path, source: str, name_regex: str, environment: st
     its images, relative to ``root`` (``.`` for a flat folder). ``sha256``
     hashes the set (``sha256_set``), ``fps`` is the declared fps,
     ``duration_s`` the image count divided by it and ``codec`` the image
-    format. Category, name metadata and acceptance follow the video rules;
+    format. ``has_label_json`` is ``true`` only when the profile has labels and
+    every image of the segment has its ``<image stem>.xml`` beside it (VOC,
+    ``beside_image``). Category, name metadata and acceptance follow the video rules;
     images whose name does not match ``frames.file_regex`` are reported on
     stderr and ignored. An unreadable image makes the whole set a probe
     failure.
@@ -173,6 +175,8 @@ def _frame_set_records(root: Path, source: str, name_regex: str, environment: st
             stats["unparsed"] += 1
             parts = blank_metadata()
         probed = image_probe(paths, spec.fps)
+        labelled = profile.labels is not None and all(
+            path.with_suffix(".xml").is_file() for path in paths)
         if probed is None:
             stats["probe_failures"] += 1
         source_category, category = resolve_category(
@@ -189,7 +193,7 @@ def _frame_set_records(root: Path, source: str, name_regex: str, environment: st
             **parts,
             source=source,
             environment=environment,
-            has_label_json="false",
+            has_label_json="true" if labelled else "false",
         )
         record.apply_probe(probed)
         records.append(record)

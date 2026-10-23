@@ -1,8 +1,18 @@
 """Use case: existing label files → per-frame label states and box rows, plus summary and meta.
 
-Only frames with status ``kept`` in frames_index.csv take part. The label file
-of a video is ``<input root>/<manifest rel_path parent>/<labels.file_name>``
-(``location: beside_video``) and is read once per video. Label states:
+Only frames with status ``kept`` in frames_index.csv take part. Where labels
+are read from depends on ``labels.location``:
+
+- ``beside_video`` (COCO): the label file of a video is ``<input root>/<manifest
+  rel_path parent>/<labels.file_name>``, read once per video; a frame's image id
+  is ``source_frame + frame_id_offset``.
+- ``beside_image`` (VOC, image-sequence input): the manifest ``rel_path`` is the
+  segment's image folder and each kept frame reads its own
+  ``<segment>_frame_<N>.xml`` there (found by segment and ``source_frame``
+  through ``frames.file_regex``). A frame without its xml is
+  ``missing_in_labels``.
+
+Label states:
 
 - ``positive``: labelled video, the frame has at least one box.
 - ``empty``: labelled video, the frame has zero boxes (weapon not visible yet;
@@ -10,7 +20,7 @@ of a video is ``<input root>/<manifest rel_path parent>/<labels.file_name>``
 - ``negative``: no label file and the video category is ``sin_objeto``.
 - ``unlabeled``: no label file and another category (label it by hand at stage 5).
 - ``missing_in_labels``: labelled video, but the frame's image id is not in the
-  file (an error).
+  file, or (``beside_image``) the frame has no xml (an error).
 
 A box whose class does not map to a category that takes boxes
 (``arma_de_fuego``, ``cuchillo``, ``objeto_no_peligroso``) is an error and is
@@ -28,7 +38,7 @@ from ...common.profile import DatasetProfile
 from ..domain.errors import ImportLabelsError
 from ..domain.geometry import DECLARED_IMAGE_SIZE, place_box
 from ..domain.labels import LabelDocument, resolve_class
-from ..ports import LabelReader
+from ..ports import LabelLocator, LabelReader
 
 INDEX_COLUMNS = ["frame_id", "video_id", "split", "category", "source_frame", "width",
                  "height", "status"]
@@ -38,6 +48,7 @@ FRAME_COLUMNS = ["frame_id", "video_id", "split", "category", "label_state", "bo
 BOX_COLUMNS = ["box_id", "frame_id", "video_id", "split", "class_name", "x_min", "y_min",
                "width", "height", "img_width", "img_height", "source_annotation_id", "clipped"]
 KEPT = "kept"  # frames_index status written by s01_extract
+BESIDE_IMAGE = "beside_image"
 POSITIVE, EMPTY, NEGATIVE, UNLABELED, MISSING = (
     "positive", "empty", "negative", "unlabeled", "missing_in_labels")
 LABEL_STATES = (POSITIVE, EMPTY, NEGATIVE, UNLABELED, MISSING)
@@ -58,7 +69,8 @@ class ImportResult:
 
 
 def import_labels(index_rows: list[dict], manifest_rows: list[dict], input_root: Path,
-                  profile: DatasetProfile, reader: LabelReader) -> ImportResult:
+                  profile: DatasetProfile, reader: LabelReader,
+                  locator: LabelLocator | None = None) -> ImportResult:
     """Build the label table of every kept frame.
 
     Args:
@@ -68,6 +80,8 @@ def import_labels(index_rows: list[dict], manifest_rows: list[dict], input_root:
         input_root: Raw dataset root (read only).
         profile: Dataset profile; its ``labels`` block and category map are used.
         reader: Reads one label file; inject a fake in tests.
+        locator: Finds the per-image label files of a folder; required for
+            ``beside_image`` labels, unused otherwise.
 
     Raises:
         ImportLabelsError: The profile has no labels, or a kept frame's video is
@@ -81,6 +95,9 @@ def import_labels(index_rows: list[dict], manifest_rows: list[dict], input_root:
                                 "(nothing to import)")
     videos = {row["video_id"]: row["rel_path"] for row in manifest_rows}
     result = ImportResult(coordinate_space=spec.coordinate_space)
+    if spec.location == BESIDE_IMAGE:
+        _import_beside_image(index_rows, videos, input_root, profile, reader, locator, result)
+        return result
     source = f"{spec.format}:{spec.file_name}"
     documents: dict[str, LabelDocument | None] = {}
     for row in index_rows:
@@ -88,26 +105,65 @@ def import_labels(index_rows: list[dict], manifest_rows: list[dict], input_root:
             continue
         video_id = row["video_id"]
         if video_id not in documents:
-            if video_id not in videos:
-                raise ImportLabelsError(f"video {video_id!r} of frame {row['frame_id']!r} "
-                                        "is not in the manifest")
-            folder = PurePosixPath(videos[video_id]).parent
+            folder = PurePosixPath(_rel_path(videos, row)).parent
             documents[video_id] = reader(input_root / folder / spec.file_name)
             result.label_files += documents[video_id] is not None
         _frame(row, documents[video_id], source, profile, result)
     return result
 
 
+def _rel_path(videos: dict[str, str], row: dict) -> str:
+    """Return the manifest ``rel_path`` of the frame's video."""
+    if row["video_id"] not in videos:
+        raise ImportLabelsError(f"video {row['video_id']!r} of frame {row['frame_id']!r} "
+                                "is not in the manifest")
+    return videos[row["video_id"]]
+
+
+def _import_beside_image(index_rows: list[dict], videos: dict[str, str], input_root: Path,
+                         profile: DatasetProfile, reader: LabelReader,
+                         locator: LabelLocator | None, result: ImportResult) -> None:
+    """Read the xml beside each kept frame's image (``beside_image``) into ``result``."""
+    if locator is None or profile.frames is None:
+        raise ImportLabelsError(f"profile {profile.name!r}: 'beside_image' labels need "
+                                "image-sequence input and a label locator")
+    source = f"{profile.labels.format}:{BESIDE_IMAGE}"
+    folders: dict[str, dict[tuple[str, int], Path]] = {}
+    for row in index_rows:
+        if row["status"] != KEPT:
+            continue
+        folder = _rel_path(videos, row)
+        if folder not in folders:
+            folders[folder] = locator(input_root / folder, profile.frames.file_regex)
+        path = folders[folder].get((row["video_id"], int(row["source_frame"])))
+        document = None if path is None else reader(path)
+        if document is None:
+            result.errors.append(f"{MISSING}: {row['frame_id']} (no xml for frame "
+                                 f"{row['source_frame']} of {row['video_id']} in {folder})")
+            result.frames.append({**{key: row[key] for key in
+                                     ("frame_id", "video_id", "split", "category")},
+                                  "label_state": MISSING, "box_count": "0", "source": source})
+            continue
+        result.label_files += 1
+        (image_id,) = document.images  # one image per VOC file
+        _frame(row, document, source, profile, result, image_id)
+
+
 def _frame(row: dict, document: LabelDocument | None, source: str, profile: DatasetProfile,
-           result: ImportResult) -> None:
-    """Append the frame row (and its box rows) of one kept frame to ``result``."""
+           result: ImportResult, image_id: int | None = None) -> None:
+    """Append the frame row (and its box rows) of one kept frame to ``result``.
+
+    ``image_id`` is the frame's image in ``document``; by default
+    ``source_frame + frame_id_offset``.
+    """
     spec = profile.labels
     out = {key: row[key] for key in ("frame_id", "video_id", "split", "category")}
     if document is None:
         state = NEGATIVE if row["category"] == SIN_OBJETO else UNLABELED
         result.frames.append({**out, "label_state": state, "box_count": "0", "source": ""})
         return
-    image_id = int(row["source_frame"]) + spec.frame_id_offset
+    if image_id is None:
+        image_id = int(row["source_frame"]) + spec.frame_id_offset
     image = document.images.get(image_id)
     if image is None:
         result.errors.append(f"{MISSING}: {row['frame_id']} (image_id {image_id} not in "

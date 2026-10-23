@@ -22,3 +22,14 @@ class LabelReader(Protocol):
     """
 
     def __call__(self, path: Path) -> LabelDocument | None: ...
+
+
+class LabelLocator(Protocol):
+    """Find the per-image label files of one folder (``beside_image`` labels).
+
+    Returns:
+        ``(segment, frame number) → label path``, matched with the profile's
+        ``frames.file_regex``; empty when the folder has none.
+    """
+
+    def __call__(self, folder: Path, file_regex: str) -> dict[tuple[str, int], Path]: ...

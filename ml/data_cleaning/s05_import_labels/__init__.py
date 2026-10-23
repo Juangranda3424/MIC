@@ -1,8 +1,8 @@
 """Import-labels stage (s05, import half of stage 5): existing label files → per-frame labels.
 
 Layers: ``domain`` (label model, class mapping by name, box placement:
-scaling, clipping, zero-area drop), ``ports`` (label reader contract),
-``adapters`` (COCO reader, versioned output folder), ``application`` (use
+scaling, clipping, zero-area drop), ``ports`` (label reader and locator contracts),
+``adapters`` (COCO and VOC readers, versioned output folder), ``application`` (use
 case, summary, meta) and ``cli``. Run with
 ``python -m ml.data_cleaning.s05_import_labels --input <raw dataset root>``.
 Pseudo-labelling / tracking (stage 5b) needs a trained model and is not built.

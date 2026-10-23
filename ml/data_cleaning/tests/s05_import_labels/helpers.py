@@ -89,3 +89,16 @@ def read_csv(path: Path) -> tuple[list[str], list[dict]]:
     with path.open(newline="", encoding="utf-8") as fh:
         reader = csv.DictReader(fh)
         return list(reader.fieldnames or []), list(reader)
+
+
+def voc_xml(size: tuple[int, int], objects: list[tuple[str, tuple[float, float, float, float]]]
+            ) -> str:
+    """Return a VOC annotation: image ``size`` (w, h), ``objects`` (name, (xmin, ymin, xmax, ymax))."""
+    body = "".join(
+        f"<object><name>{name}</name><pose>Unspecified</pose><truncated>0</truncated>"
+        f"<difficult>0</difficult><bndbox><xmin>{x0}</xmin><ymin>{y0}</ymin>"
+        f"<xmax>{x1}</xmax><ymax>{y1}</ymax></bndbox></object>"
+        for name, (x0, y0, x1, y1) in objects)
+    return (f'<annotation verified="yes"><folder>Annotation</folder><size>'
+            f"<width>{size[0]}</width><height>{size[1]}</height><depth>3</depth></size>"
+            f"<segmented>0</segmented>{body}</annotation>")

@@ -155,6 +155,22 @@ class FramesRegisterTest(_FramesCase):
         slow = frames_profile(acceptance={"min_width": 16, "min_height": 8, "min_fps": 15})
         self.assertEqual({r["exclusion_reason"] for r in self.build(slow)[0]}, {"low_fps"})
 
+    def test_segment_with_every_xml_is_labelled_with_voc_profile(self):
+        made = self.make_flat_segments(self.root)
+        made["Cam1-L1_S1"][1].with_suffix(".xml").unlink()  # frame 2 of segment A has no xml
+        voc = {"format": "voc", "location": "beside_image"}
+        rows, _ = self.build(frames_profile(default_category="arma_de_fuego", labels=voc))
+        by_id = {r["video_id"]: r for r in rows}
+        self.assertEqual((by_id["Cam5-L2_S2"]["has_label_json"], by_id["Cam5-L2_S2"]["status"]),
+                         ("true", "accepted"))
+        self.assertEqual((by_id["Cam1-L1_S1"]["has_label_json"], by_id["Cam1-L1_S1"]["status"]),
+                         ("false", "pending_label"))
+
+    def test_xml_ignored_without_labels_block(self):
+        self.make_flat_segments(self.root)
+        rows, _ = self.build(frames_profile(default_category="arma_de_fuego"))
+        self.assertEqual({r["has_label_json"] for r in rows}, {"false"})
+
     def test_set_hash_is_deterministic_and_content_based(self):
         self.make_flat_segments(self.root)
         first, _ = self.build()
