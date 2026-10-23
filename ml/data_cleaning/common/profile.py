@@ -28,12 +28,14 @@ LABEL_LOCATIONS = ("beside_video",)
 COORDINATE_SPACES = ("declared_image_size", "native")
 REQUIRED_NAME_GROUPS = ("camera", "location", "subject")
 OPTIONAL_NAME_GROUPS = ("take",)
+INPUT_KINDS = ("video", "frames")
+FRAME_NAME_GROUPS = ("segment", "frame")
 
 _TOP_REQUIRED = (
     "name", "source", "video_extensions", "video_id_rule", "name_regex",
     "category_map", "category_resolution", "acceptance",
 )
-_TOP_OPTIONAL = ("description", "labels", "category_case_sensitive")
+_TOP_OPTIONAL = ("description", "labels", "category_case_sensitive", "input_kind", "frames")
 
 
 def _check_keys(data, where: str, required: tuple, optional: tuple = ()) -> None:
@@ -134,14 +136,79 @@ class Acceptance:
         return {"min_width": self.min_width, "min_height": self.min_height, "min_fps": self.min_fps}
 
 
-def _extensions(value) -> tuple[str, ...]:
-    """Validate ``video_extensions``: a non-empty list of lowercase ``.ext`` strings."""
+def _extensions(value, field: str = "video_extensions") -> tuple[str, ...]:
+    """Validate a list of extensions: non-empty, lowercase ``.ext`` strings."""
     if not isinstance(value, list) or not value:
-        raise ValueError(f"video_extensions: expected a non-empty list, got {value!r}")
+        raise ValueError(f"{field}: expected a non-empty list, got {value!r}")
     for ext in value:
         if not isinstance(ext, str) or not re.fullmatch(r"\.[a-z0-9]+", ext):
-            raise ValueError(f"video_extensions: {ext!r} must be lowercase and start with '.'")
+            raise ValueError(f"{field}: {ext!r} must be lowercase and start with '.'")
     return tuple(value)
+
+
+def _frame_regex(value) -> str:
+    """Validate ``frames.file_regex``: compiles, has exactly the groups segment and frame."""
+    field = "frames.file_regex"
+    pattern = _string(value, field)
+    try:
+        groups = set(re.compile(pattern).groupindex)
+    except re.error as exc:
+        raise ValueError(f"{field}: invalid regex ({exc})") from exc
+    missing = [g for g in FRAME_NAME_GROUPS if g not in groups]
+    if missing:
+        raise ValueError(f"{field}: missing named group(s) {missing}")
+    extra = sorted(groups - set(FRAME_NAME_GROUPS))
+    if extra:
+        raise ValueError(f"{field}: unsupported named group(s) {extra}")
+    return pattern
+
+
+@dataclass(frozen=True)
+class FramesSpec:
+    """How an image-sequence dataset (``input_kind: frames``) is read.
+
+    ``file_regex`` is matched against the whole file stem; its ``segment``
+    group is the video id and its ``frame`` group (digits) the frame number
+    ``N``. Only files with one of ``image_extensions`` (matched ignoring case)
+    are read. ``fps`` is the declared frame rate of the sequence (> 0): it
+    becomes the manifest fps and ``t_s = N / fps``.
+    """
+
+    file_regex: str
+    image_extensions: tuple[str, ...]
+    fps: int | float
+
+    @classmethod
+    def from_dict(cls, data) -> "FramesSpec":
+        """Validate and build from the profile's ``frames`` object."""
+        _check_keys(data, "frames", ("file_regex", "image_extensions", "fps"))
+        fps = data["fps"]
+        if isinstance(fps, bool) or not isinstance(fps, (int, float)) or fps <= 0:
+            raise ValueError(f"frames.fps: expected a number > 0, got {fps!r}")
+        return cls(
+            file_regex=_frame_regex(data["file_regex"]),
+            image_extensions=_extensions(data["image_extensions"], "frames.image_extensions"),
+            fps=fps,
+        )
+
+    def to_dict(self) -> dict:
+        """Return the JSON form."""
+        return {"file_regex": self.file_regex, "image_extensions": list(self.image_extensions),
+                "fps": self.fps}
+
+
+def _input(data) -> tuple[str, FramesSpec | None]:
+    """Validate ``input_kind`` (default ``video``) and the ``frames`` object it requires."""
+    kind = _choice(data.get("input_kind", "video"), "input_kind", INPUT_KINDS)
+    if kind == "video":
+        if "frames" in data:
+            raise ValueError("frames: only allowed with input_kind 'frames'")
+        return kind, None
+    if data.get("frames") is None:
+        raise ValueError("frames: required with input_kind 'frames'")
+    if data.get("labels") is not None:
+        raise ValueError("labels: not supported with input_kind 'frames' yet (use null)")
+    return kind, FramesSpec.from_dict(data["frames"])
 
 
 def _name_regex(value) -> str:
@@ -203,6 +270,8 @@ class DatasetProfile:
     category_case_sensitive: bool
     labels: LabelsSpec | None
     acceptance: Acceptance
+    input_kind: str = "video"
+    frames: FramesSpec | None = None
 
     @classmethod
     def from_dict(cls, data) -> "DatasetProfile":
@@ -217,6 +286,7 @@ class DatasetProfile:
         if not isinstance(case_sensitive, bool):
             raise ValueError(f"category_case_sensitive: expected true/false, got {case_sensitive!r}")
         labels = data.get("labels")
+        input_kind, frames = _input(data)
         return cls(
             name=_string(data["name"], "name"),
             description=_string(data.get("description", ""), "description", allow_empty=True),
@@ -230,11 +300,17 @@ class DatasetProfile:
             category_case_sensitive=case_sensitive,
             labels=None if labels is None else LabelsSpec.from_dict(labels),
             acceptance=Acceptance.from_dict(data["acceptance"]),
+            input_kind=input_kind,
+            frames=frames,
         )
 
     def to_dict(self) -> dict:
-        """Return the JSON form (``from_dict(p.to_dict()) == p``)."""
-        return {
+        """Return the JSON form (``from_dict(p.to_dict()) == p``).
+
+        ``input_kind`` and ``frames`` appear only for image-sequence profiles,
+        so the JSON form of a video profile is the same as before they existed.
+        """
+        data = {
             "name": self.name,
             "description": self.description,
             "source": self.source,
@@ -247,6 +323,10 @@ class DatasetProfile:
             "labels": None if self.labels is None else self.labels.to_dict(),
             "acceptance": self.acceptance.to_dict(),
         }
+        if self.input_kind != "video":
+            data["input_kind"] = self.input_kind
+            data["frames"] = self.frames.to_dict()
+        return data
 
 
 def _profile_path(name_or_path: str | Path) -> Path:

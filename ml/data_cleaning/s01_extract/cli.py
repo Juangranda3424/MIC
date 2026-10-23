@@ -3,7 +3,10 @@
 Joins split_assignment.csv with manifest.csv (only accepted, assigned videos),
 samples each video with ffmpeg at the configured fps into
 ``<frames-dir>/<video_id>/``, computes technical metrics per frame and
-classifies it. Flag, don't delete: every extracted file stays on disk; the
+classifies it. With an image-sequence profile (``--profile`` whose
+``input_kind`` is ``frames``) there is no ffmpeg: the images of each segment
+are copied from the folder named by the manifest ``rel_path``, ``source_frame``
+is the frame number in the image name and ``t_s = source_frame / fps``. Flag, don't delete: every extracted file stays on disk; the
 index ``status`` column marks black, frozen or corrupt frames as discarded.
 
 The raw videos root is never written to: a frames dir or index inside
@@ -20,7 +23,8 @@ Usage:
         [--assignment ml/datasets/interim/split_assignment.csv] \\
         [--config ml/data_cleaning/s01_extract/config/extract_config.json] \\
         [--frames-dir ml/datasets/interim/frames] \\
-        [--index ml/datasets/interim/frames_index.csv] [--overwrite] [--limit N]
+        [--index ml/datasets/interim/frames_index.csv] [--profile uclm] \\
+        [--overwrite] [--limit N]
 """
 
 from __future__ import annotations
@@ -30,8 +34,10 @@ import shutil
 import sys
 from pathlib import Path
 
+from ..common.profile import DatasetProfile, load_profile
 from .adapters.csv_io import read_rows, write_index
 from .adapters.ffmpeg_extractor import FfmpegExtractor
+from .adapters.image_sequence import ImageSequenceExtractor
 from .adapters.image_loader import load_gray
 from .adapters.json_config import load_config
 from .application.extract_frames import (
@@ -47,6 +53,7 @@ DEFAULT_ASSIGNMENT = PROJECT_ROOT / "ml/datasets/interim/split_assignment.csv"
 DEFAULT_FRAMES_DIR = PROJECT_ROOT / "ml/datasets/interim/frames"
 DEFAULT_INDEX = PROJECT_ROOT / "ml/datasets/interim/frames_index.csv"
 DEFAULT_CONFIG = Path(__file__).resolve().parent / "config/extract_config.json"
+DEFAULT_PROFILE = "uclm"
 
 # Marks a frames dir as created by this CLI, so --overwrite never deletes a foreign dir.
 MARKER = ".extract_frames"
@@ -63,6 +70,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--frames-dir", type=Path, default=DEFAULT_FRAMES_DIR)
     parser.add_argument("--index", type=Path, default=DEFAULT_INDEX)
+    parser.add_argument("--profile", default=DEFAULT_PROFILE,
+                        help="Dataset profile: name in ml/data_cleaning/profiles/ or path to a "
+                             ".json file. Its input_kind picks the extractor: video (ffmpeg) "
+                             "or frames (copy the images of each segment). Default: uclm.")
     parser.add_argument("--overwrite", action="store_true",
                         help="Delete the existing frames dir (created by this CLI) first.")
     parser.add_argument("--limit", type=int, default=None,
@@ -76,7 +87,8 @@ def main(argv: list[str] | None = None, extractor: FrameExtractor | None = None,
 
     Args:
         argv: Arguments without the program name; None reads ``sys.argv``.
-        extractor: Frame extractor; None uses ffmpeg. Inject a fake in tests.
+        extractor: Frame extractor; None picks it from the profile (ffmpeg for
+            video). Inject a fake in tests.
         loader: Gray frame loader; inject a fake in tests.
 
     Returns:
@@ -89,6 +101,7 @@ def main(argv: list[str] | None = None, extractor: FrameExtractor | None = None,
         print(f"ERROR: {problem}", file=sys.stderr)
         return 2
     try:
+        profile = load_profile(args.profile)
         config = load_config(args.config)
         manifest = read_rows(args.manifest, MANIFEST_COLUMNS, "manifest")
         assignment = read_rows(args.assignment, ASSIGNMENT_COLUMNS, "assignment")
@@ -103,7 +116,7 @@ def main(argv: list[str] | None = None, extractor: FrameExtractor | None = None,
         jobs = jobs[:args.limit]
     _prepare_frames_dir(args.frames_dir, args.overwrite)
     result = extract_frames(jobs, args.input, args.frames_dir, config,
-                            extractor or FfmpegExtractor(), loader, on_video=_progress)
+                            extractor or make_extractor(profile), loader, on_video=_progress)
     result.skipped.extend(skipped)
     result.failures[:0] = failures
     write_index(result.rows, args.index, INDEX_COLUMNS)
@@ -116,6 +129,13 @@ def main(argv: list[str] | None = None, extractor: FrameExtractor | None = None,
     print(f"frames written to {args.frames_dir.resolve()}")
     print(f"frames index written to {args.index.resolve()}")
     return 1 if result.failures else 0
+
+
+def make_extractor(profile: DatasetProfile) -> FrameExtractor:
+    """Return the extractor for the profile's input kind (ffmpeg for video)."""
+    if profile.input_kind == "frames":
+        return ImageSequenceExtractor(profile.frames)
+    return FfmpegExtractor()
 
 
 def _check_paths(args: argparse.Namespace) -> str | None:

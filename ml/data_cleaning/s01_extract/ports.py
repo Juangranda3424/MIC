@@ -22,7 +22,12 @@ class ExtractedFrame:
 
 
 class FrameExtractor(Protocol):
-    """Callable that samples one video into a directory (plain functions satisfy it)."""
+    """Callable that samples one video into a directory (plain functions satisfy it).
+
+    An extractor whose source is a folder of images instead of a video file
+    sets the attribute ``source_is_dir = True``; without it, the source must
+    be a file.
+    """
 
     def __call__(self, video: Path, out_dir: Path, video_id: str, step: int,
                  jpeg_quality: int) -> list[ExtractedFrame]:

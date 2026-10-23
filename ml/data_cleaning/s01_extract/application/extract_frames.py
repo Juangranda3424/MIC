@@ -147,9 +147,12 @@ def summary_lines(result: ExtractResult) -> list[str]:
 
 def _extract_video(job: VideoJob, input_root: Path, frames_dir: Path, config: ExtractConfig,
                    extractor: FrameExtractor) -> list[ExtractedFrame]:
-    """Sample one video; a missing file or zero frames is a failure."""
+    """Sample one video; a missing file (or image folder) or zero frames is a failure."""
     video = input_root / job.rel_path
-    if not video.is_file():
+    if getattr(extractor, "source_is_dir", False):
+        if not video.is_dir():
+            raise ExtractionFailed(f"image folder not found: {job.rel_path}")
+    elif not video.is_file():
         raise ExtractionFailed(f"video file not found: {job.rel_path}")
     step = sampling_step(job.fps, config.fps)
     frames = extractor(video, frames_dir / job.video_id, job.video_id, step,

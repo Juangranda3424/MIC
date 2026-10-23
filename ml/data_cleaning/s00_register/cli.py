@@ -18,6 +18,11 @@ video-level ``status`` (accepted / pending_label / excluded) with an
 (e.g. interior) is applied to every row of the run; ``--source`` and
 ``--name-regex`` override the profile.
 
+Image sequences: with a profile whose ``input_kind`` is ``frames`` the input
+is a folder of images (``<segment>_frame_<N>.jpg``) and no ffprobe runs; each
+segment is one row (fps declared by the profile, size from the images,
+sha256 over the sorted per-image sha256s). See the profiles README.
+
 The input root is strictly read-only; the output must live outside of it.
 
 Usage:
@@ -53,7 +58,7 @@ def print_summary(rows: list[dict], stats: dict) -> None:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Parse command-line arguments (``sys.argv`` when ``argv`` is None)."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", type=Path, required=True, help="Root folder with videos.")
+    parser.add_argument("--input", type=Path, required=True, help="Root folder with videos (images for an input_kind frames profile).")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--profile", default=DEFAULT_PROFILE,
                         help="Dataset profile: name in ml/data_cleaning/profiles/ or path to a .json file.")
