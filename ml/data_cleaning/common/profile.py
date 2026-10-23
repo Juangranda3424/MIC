@@ -23,8 +23,12 @@ PROFILES_DIR = Path(__file__).resolve().parents[1] / "profiles"
 
 SOURCES = ("public", "own")
 RESOLUTION_STEPS = ("folder", "name_prefix")
-LABEL_FORMATS = ("coco",)
-LABEL_LOCATIONS = ("beside_video",)
+LABEL_FORMATS = ("coco", "voc")
+LABEL_LOCATIONS = ("beside_video", "beside_image")
+# Each format is read from one place: COCO, one file per video; VOC, one xml per image.
+LABEL_FORMAT_LOCATION = {"coco": "beside_video", "voc": "beside_image"}
+# Where labels live for each input kind.
+INPUT_LABEL_LOCATION = {"video": "beside_video", "frames": "beside_image"}
 COORDINATE_SPACES = ("declared_image_size", "native")
 REQUIRED_NAME_GROUPS = ("camera", "location", "subject")
 OPTIONAL_NAME_GROUPS = ("take",)
@@ -80,16 +84,19 @@ def _choice(value, field: str, choices: tuple) -> str:
 class LabelsSpec:
     """Where existing labels live and how their boxes map onto extracted frames.
 
-    ``file_name`` sits next to the video, in ``format``. ``frame_id_offset``:
-    the label image id of a frame is ``source_frame + frame_id_offset``
-    (``source_frame`` is 0-based). ``coordinate_space``: ``declared_image_size``
+    ``beside_video`` (format ``coco``, video input): one ``file_name`` next to
+    the video; the label image id of a frame is ``source_frame +
+    frame_id_offset`` (``source_frame`` is 0-based). ``beside_image`` (format
+    ``voc``, image-sequence input): one ``<image stem>.xml`` next to each image;
+    there is no ``file_name`` and ``frame_id_offset`` must stay 0 (the xml is
+    found by segment and frame number). ``coordinate_space``: ``declared_image_size``
     means box pixels refer to the image size declared in the label file and are
     scaled to the extracted frame size; ``native`` means they already are frame
     pixels and are used as they are.
     """
 
     format: str
-    file_name: str
+    file_name: str | None
     location: str
     frame_id_offset: int = 0
     coordinate_space: str = "declared_image_size"
@@ -97,23 +104,43 @@ class LabelsSpec:
     @classmethod
     def from_dict(cls, data) -> "LabelsSpec":
         """Validate and build from the profile's ``labels`` object."""
-        _check_keys(data, "labels", ("format", "file_name", "location"),
-                    ("frame_id_offset", "coordinate_space"))
+        _check_keys(data, "labels", ("format", "location"),
+                    ("file_name", "frame_id_offset", "coordinate_space"))
+        location = _choice(data["location"], "labels.location", LABEL_LOCATIONS)
+        label_format = _choice(data["format"], "labels.format", LABEL_FORMATS)
+        if LABEL_FORMAT_LOCATION[label_format] != location:
+            raise ValueError(f"labels.format: {label_format!r} is read "
+                             f"{LABEL_FORMAT_LOCATION[label_format]!r}, not {location!r}")
+        offset = _number(data.get("frame_id_offset", 0), "labels.frame_id_offset", integer=True)
+        if location == "beside_video":
+            if "file_name" not in data:
+                raise ValueError("labels.file_name: required with location 'beside_video'")
+            file_name = _string(data["file_name"], "labels.file_name")
+        else:
+            if "file_name" in data:
+                raise ValueError("labels.file_name: not used with location 'beside_image' "
+                                 "(the xml is named like each image)")
+            if offset:
+                raise ValueError("labels.frame_id_offset: must be 0 with location "
+                                 "'beside_image' (the xml is found by frame number)")
+            file_name = None
         return cls(
-            format=_choice(data["format"], "labels.format", LABEL_FORMATS),
-            file_name=_string(data["file_name"], "labels.file_name"),
-            location=_choice(data["location"], "labels.location", LABEL_LOCATIONS),
-            frame_id_offset=_number(data.get("frame_id_offset", 0), "labels.frame_id_offset",
-                                    integer=True),
+            format=label_format,
+            file_name=file_name,
+            location=location,
+            frame_id_offset=offset,
             coordinate_space=_choice(data.get("coordinate_space", "declared_image_size"),
                                      "labels.coordinate_space", COORDINATE_SPACES),
         )
 
     def to_dict(self) -> dict:
-        """Return the JSON form."""
-        return {"format": self.format, "file_name": self.file_name, "location": self.location,
+        """Return the JSON form (no ``file_name`` for ``beside_image``)."""
+        data = {"format": self.format, "file_name": self.file_name, "location": self.location,
                 "frame_id_offset": self.frame_id_offset,
                 "coordinate_space": self.coordinate_space}
+        if self.file_name is None:
+            del data["file_name"]
+        return data
 
 
 @dataclass(frozen=True)
@@ -209,8 +236,6 @@ def _input(data) -> tuple[str, FramesSpec | None]:
         return kind, None
     if data.get("frames") is None:
         raise ValueError("frames: required with input_kind 'frames'")
-    if data.get("labels") is not None:
-        raise ValueError("labels: not supported with input_kind 'frames' yet (use null)")
     return kind, FramesSpec.from_dict(data["frames"])
 
 
@@ -303,6 +328,10 @@ class DatasetProfile:
             raise ValueError(f"category_case_sensitive: expected true/false, got {case_sensitive!r}")
         labels = data.get("labels")
         input_kind, frames = _input(data)
+        labels = None if labels is None else LabelsSpec.from_dict(labels)
+        if labels is not None and labels.location != INPUT_LABEL_LOCATION[input_kind]:
+            raise ValueError(f"labels.location: {labels.location!r} does not fit input_kind "
+                             f"{input_kind!r} (use {INPUT_LABEL_LOCATION[input_kind]!r})")
         return cls(
             name=_string(data["name"], "name"),
             description=_string(data.get("description", ""), "description", allow_empty=True),
@@ -314,7 +343,7 @@ class DatasetProfile:
             category_map=_category_map(data["category_map"], case_sensitive),
             category_resolution=_resolution(data["category_resolution"]),
             category_case_sensitive=case_sensitive,
-            labels=None if labels is None else LabelsSpec.from_dict(labels),
+            labels=labels,
             acceptance=Acceptance.from_dict(data["acceptance"]),
             input_kind=input_kind,
             frames=frames,
