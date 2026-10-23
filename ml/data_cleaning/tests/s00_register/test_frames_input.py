@@ -122,6 +122,22 @@ class FramesRegisterTest(_FramesCase):
                          {("", "excluded", "unknown_category")})
         self.assertEqual(rows[0]["source_category"], "Cam1-L1")  # name prefix kept for traceability
 
+    def test_default_category_when_nothing_maps(self):
+        self.make_flat_segments(self.root)
+        rows, _ = self.build(frames_profile(default_category="arma_de_fuego"))
+        self.assertEqual({(r["category"], r["status"], r["exclusion_reason"]) for r in rows},
+                         {("arma_de_fuego", "pending_label", "")})
+        self.assertEqual(rows[0]["source_category"], "Cam1-L1")  # raw value kept
+
+    def test_folder_mapping_wins_over_default_category(self):
+        write_image(self.root / "Empty" / "Cam1-L1_S1_frame_1.jpg", 1)
+        write_image(self.root / "Cam2-L1_S1_frame_1.jpg", 2)
+        rows, _ = self.build(frames_profile(default_category="arma_de_fuego"))
+        by_id = {r["video_id"]: r for r in rows}
+        self.assertEqual((by_id["Cam1-L1_S1"]["category"], by_id["Cam1-L1_S1"]["status"]),
+                         ("sin_objeto", "accepted"))
+        self.assertEqual(by_id["Cam2-L1_S1"]["category"], "arma_de_fuego")
+
     def test_folder_category_and_acceptance_rules_still_apply(self):
         write_image(self.root / "Empty" / "Cam1-L1_S1_frame_1.jpg", 1)
         write_image(self.root / "Handgun" / "Cam2-L1_S1_frame_1.jpg", 2)

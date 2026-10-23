@@ -35,7 +35,10 @@ _TOP_REQUIRED = (
     "name", "source", "video_extensions", "video_id_rule", "name_regex",
     "category_map", "category_resolution", "acceptance",
 )
-_TOP_OPTIONAL = ("description", "labels", "category_case_sensitive", "input_kind", "frames")
+_TOP_OPTIONAL = (
+    "description", "labels", "category_case_sensitive", "input_kind", "frames",
+    "default_category",
+)
 
 
 def _check_keys(data, where: str, required: tuple, optional: tuple = ()) -> None:
@@ -246,6 +249,18 @@ def _category_map(value, case_sensitive: bool) -> dict[str, str]:
     return dict(value)
 
 
+def _default_category(value) -> str | None:
+    """Validate ``default_category``: null (default) or one unified category."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or value not in UNIFIED_CATEGORIES:
+        raise ValueError(
+            f"default_category: expected null or a unified category "
+            f"{sorted(UNIFIED_CATEGORIES)}, got {value!r}"
+        )
+    return value
+
+
 def _resolution(value) -> tuple[str, ...]:
     """Validate ``category_resolution``: non-empty, ordered, no repeats."""
     if not isinstance(value, list) or not value or len(set(value)) != len(value):
@@ -272,6 +287,7 @@ class DatasetProfile:
     acceptance: Acceptance
     input_kind: str = "video"
     frames: FramesSpec | None = None
+    default_category: str | None = None
 
     @classmethod
     def from_dict(cls, data) -> "DatasetProfile":
@@ -302,13 +318,15 @@ class DatasetProfile:
             acceptance=Acceptance.from_dict(data["acceptance"]),
             input_kind=input_kind,
             frames=frames,
+            default_category=_default_category(data.get("default_category")),
         )
 
     def to_dict(self) -> dict:
         """Return the JSON form (``from_dict(p.to_dict()) == p``).
 
         ``input_kind`` and ``frames`` appear only for image-sequence profiles,
-        so the JSON form of a video profile is the same as before they existed.
+        so the JSON form of a video profile is the same as before they existed;
+        ``default_category`` likewise appears only when it is set.
         """
         data = {
             "name": self.name,
@@ -326,6 +344,8 @@ class DatasetProfile:
         if self.input_kind != "video":
             data["input_kind"] = self.input_kind
             data["frames"] = self.frames.to_dict()
+        if self.default_category is not None:
+            data["default_category"] = self.default_category
         return data
 
 

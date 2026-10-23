@@ -71,8 +71,8 @@ def build_manifest(
     ``source`` and ``name_regex`` are taken as given:
     the caller (the CLI) resolves them from the profile and its overrides.
     Everything else dataset-specific (extensions, video id rule, category
-    map and resolution order, label file, acceptance minimums) comes from
-    ``profile``.
+    map, resolution order and default category, label file, acceptance
+    minimums) comes from ``profile``.
 
     Args:
         root: Read-only input folder.
@@ -126,6 +126,7 @@ def _video_records(root: Path, source: str, name_regex: str, environment: str,
         source_category, category = resolve_category(
             _folder_for(rel, video_id), video_id, profile.category_map,
             profile.category_resolution, profile.category_case_sensitive,
+            profile.default_category,
         )
         labelled = profile.labels is not None and has_label_json(path, profile.labels.file_name)
         record = VideoRecord(
@@ -177,6 +178,7 @@ def _frame_set_records(root: Path, source: str, name_regex: str, environment: st
         source_category, category = resolve_category(
             _folder_for(paths[0].relative_to(root), video_id), video_id, profile.category_map,
             profile.category_resolution, profile.category_case_sensitive,
+            profile.default_category,
         )
         record = VideoRecord(
             video_id=video_id,
