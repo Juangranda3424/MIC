@@ -73,6 +73,7 @@ def name_prefix(video_id: str) -> str:
 def resolve_category(
     folder: str, video_id: str, category_map: Mapping[str, str] = SOURCE_CATEGORY_MAP,
     resolution: Sequence[str] = DEFAULT_RESOLUTION, case_sensitive: bool = True,
+    default_category: str | None = None,
 ) -> tuple[str, str]:
     """Resolve the raw and unified category of one video.
 
@@ -86,11 +87,13 @@ def resolve_category(
         category_map: Raw label → unified category (from the profile).
         resolution: Ordered candidates, a subset of ``("folder", "name_prefix")``.
         case_sensitive: When False, labels are compared case-insensitively.
+        default_category: Unified category used when no candidate maps
+            (from the profile; None keeps the category blank).
 
     Returns:
         ``(source_category, category)``. When nothing maps, ``category`` is
-        ``""`` and ``source_category`` keeps the first non-blank candidate
-        for traceability.
+        ``default_category`` (``""`` when None) and ``source_category`` keeps
+        the first non-blank candidate for traceability.
     """
     values = {"folder": folder, "name_prefix": name_prefix(video_id)}
     candidates = [values[step] for step in resolution]
@@ -98,4 +101,4 @@ def resolve_category(
         unified = unify_category(raw, category_map, case_sensitive)
         if unified:
             return raw, unified
-    return next((raw for raw in candidates if raw), ""), ""
+    return next((raw for raw in candidates if raw), ""), default_category or ""

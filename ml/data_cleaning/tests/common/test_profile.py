@@ -288,5 +288,72 @@ class InputKindTest(unittest.TestCase):
         self.assertInvalid(data, "labels")
 
 
+class DefaultCategoryTest(unittest.TestCase):
+    def assertInvalid(self, data: dict, fragment: str):
+        with self.assertRaises(ValueError) as ctx:
+            DatasetProfile.from_dict(data)
+        self.assertIn(fragment, str(ctx.exception))
+
+    def test_absent_is_none_and_json_form_unchanged(self):
+        profile = DatasetProfile.from_dict(valid_dict())
+        self.assertIsNone(profile.default_category)
+        self.assertNotIn("default_category", profile.to_dict())
+        self.assertEqual(profile.to_dict(), valid_dict())
+        self.assertIsNone(load_profile("uclm").default_category)
+        self.assertIsNone(load_profile("own_recordings").default_category)
+
+    def test_null_is_none_and_omitted(self):
+        profile = DatasetProfile.from_dict(with_change(("default_category",), None))
+        self.assertIsNone(profile.default_category)
+        self.assertNotIn("default_category", profile.to_dict())
+
+    def test_unified_category_accepted_and_round_trips(self):
+        data = with_change(("default_category",), "arma_de_fuego")
+        profile = DatasetProfile.from_dict(data)
+        self.assertEqual(profile.default_category, "arma_de_fuego")
+        self.assertEqual(profile.to_dict(), data)
+        self.assertEqual(DatasetProfile.from_dict(profile.to_dict()), profile)
+
+    def test_non_unified_category_rejected(self):
+        for value in ("pistola", "Handgun", "", 1, True, ["arma_de_fuego"]):
+            with self.subTest(value=value):
+                self.assertInvalid(with_change(("default_category",), value), "default_category")
+
+
+class MockAttackProfileTest(unittest.TestCase):
+    def test_shipped_mock_attack_profile(self):
+        profile = load_profile("mock_attack")
+        self.assertEqual(profile.name, "mock_attack")
+        self.assertEqual(profile.source, "public")
+        self.assertIn("Mock Attack", profile.description)
+        self.assertIn("10.1016/j.neunet.2020.09.013", profile.description)
+        self.assertEqual(profile.input_kind, "frames")
+        self.assertEqual(profile.frames.file_regex, FRAME_REGEX)
+        self.assertEqual(profile.frames.image_extensions, (".jpg",))
+        self.assertEqual(profile.frames.fps, 2)
+        self.assertEqual(profile.category_map, {
+            "Handgun": "arma_de_fuego", "Short_rifle": "arma_de_fuego", "Knife": "cuchillo",
+        })
+        self.assertEqual(profile.default_category, "arma_de_fuego")
+        self.assertIsNone(profile.labels)
+        self.assertEqual(profile.acceptance.min_fps, 2)
+
+    def test_mock_attack_name_metadata(self):
+        """Location is the camera view, subject is the continuous recording window."""
+        from ml.data_cleaning.s00_register.domain.naming import parse_name
+
+        pattern = load_profile("mock_attack").name_regex
+        cases = {
+            "Cam1-From09-23-00To10-03-25_Segment_0_x264": ("Cam1", "Cam1", "From09-23-00To10-03-25"),
+            "Cam5-From09-24-18To09-26-43-Guns_x264_Segment_1_x264": ("Cam5", "Cam5", "From09-24-18To09-26-43"),
+            "Cam7-From09-05-50To10-09-24_Segment_13_x264": ("Cam7", "Cam7", "From09-05-50To10-09-24"),
+        }
+        for video_id, expected in cases.items():
+            with self.subTest(video_id=video_id):
+                parts = parse_name(video_id, pattern)
+                self.assertIsNotNone(parts)
+                self.assertEqual((parts["camera_id"], parts["location_id"], parts["subject_id"]), expected)
+
+
 if __name__ == "__main__":
     unittest.main()

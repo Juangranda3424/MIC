@@ -81,6 +81,28 @@ class DomainParametersTest(unittest.TestCase):
         )
         self.assertEqual(resolve_category("Other", "XX_C01", mapping, ("name_prefix", "folder")), ("XX", ""))
 
+    def test_resolve_category_falls_back_to_default(self):
+        mapping = {"Handgun": "arma_de_fuego"}
+        segment = "Cam1-From09-23-00To10-03-25_Segment_0_x264"
+        self.assertEqual(
+            resolve_category("", segment, mapping, ("folder", "name_prefix"),
+                             default_category="arma_de_fuego"),
+            ("Cam1-From09-23-00To10-03-25", "arma_de_fuego"),
+        )
+        self.assertEqual(resolve_category("", "nounderscore", mapping, ("folder", "name_prefix"),
+                                          default_category="sin_objeto"), ("", "sin_objeto"))
+        # A mapped candidate still wins over the default.
+        self.assertEqual(
+            resolve_category("Handgun", segment, mapping, ("folder",), default_category="cuchillo"),
+            ("Handgun", "arma_de_fuego"),
+        )
+        # Without a default the result is unchanged.
+        self.assertEqual(resolve_category("", segment, mapping, ("folder", "name_prefix")),
+                         ("Cam1-From09-23-00To10-03-25", ""))
+        self.assertEqual(resolve_category("", segment, mapping, ("folder", "name_prefix"),
+                                          default_category=None),
+                         ("Cam1-From09-23-00To10-03-25", ""))
+
     def test_evaluate_row_with_profile_thresholds(self):
         row = base_row(width=1280, height=720, fps=25.0)
         self.assertEqual(evaluate_row(row), ("accepted", ""))
@@ -183,6 +205,13 @@ class CustomProfileTest(_TmpRootCase):
                                    name_regex=load_profile("own_recordings").name_regex)
         row = self.build_with(insensitive)[0][0]
         self.assertEqual((row["category"], row["source_category"]), ("arma_de_fuego", "af"))
+
+    def test_default_category_for_videos(self):
+        self.make_flat("XX_C01_P003_V02_T001.mp4", b"a")
+        with_default = profile_like("own_recordings", default_category="sin_objeto")
+        row = self.build_with(with_default)[0][0]
+        self.assertEqual((row["category"], row["source_category"], row["status"]),
+                         ("sin_objeto", "XX", "accepted"))
 
 
 class ProfileCliTest(_TmpRootCase):
