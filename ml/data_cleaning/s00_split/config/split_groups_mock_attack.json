@@ -1,0 +1,46 @@
+{
+  "group_key": "location_id",
+  "groups": {
+    "train": [
+      "Cam5"
+    ],
+    "val": [
+      "Cam1"
+    ],
+    "test": [
+      "Cam7"
+    ]
+  },
+  "frozen_test": {
+    "videos": [
+      {
+        "video_id": "Cam7-From09-05-50To10-09-24_Segment_10_x264",
+        "sha256": "722c6d2a60a2f282ce28fd3424da0746265351c1e2d4347b2c7e89943d0e9b20"
+      },
+      {
+        "video_id": "Cam7-From09-05-50To10-09-24_Segment_11_x264",
+        "sha256": "90bf65d5e8c5af1d955446f9c26839d4b58dbfcd70e15b013c1c5a18882e559c"
+      },
+      {
+        "video_id": "Cam7-From09-05-50To10-09-24_Segment_13_x264",
+        "sha256": "ea8d4640fa5d8d777744f7a2b133da6be357718cd18f5a1b78a8c1caf72ea4e3"
+      },
+      {
+        "video_id": "Cam7-From09-05-50To10-09-24_Segment_6_x264",
+        "sha256": "43e6d6ef7955f043161a734d6bf1a0342cc37f7d53b235840c46e9507650074b"
+      },
+      {
+        "video_id": "Cam7-From09-05-50To10-09-24_Segment_7_x264",
+        "sha256": "7b00584bd06dc5404016fb7ab0babd57b37b95d599c0133509cdaddb81057f46"
+      },
+      {
+        "video_id": "Cam7-From09-05-50To10-09-24_Segment_8_x264",
+        "sha256": "6bd77832b816029b176c88e5cbcecf061fe1ad122c1964801c7cf440c00c899b"
+      },
+      {
+        "video_id": "Cam7-From09-05-50To10-09-24_Segment_9_x264",
+        "sha256": "54be49fe4fba177e16eef64eb9e280597c21aaacf9cd8d3a5aea65e36c33c886"
+      }
+    ]
+  }
+}

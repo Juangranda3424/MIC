@@ -129,6 +129,8 @@ The run fails (exit 1) when:
 
 Warnings only (known UCLM limitations): subjects shared across splits, cameras missing from a split.
 
+Mock Attack has its own frozen config, `s00_split/config/split_groups_mock_attack.json` (pass it with `--config`): `location_id` is the camera view, so each camera lands in one split: train `Cam5` (173 of the 210 knife boxes), val `Cam1`, test `Cam7` (7 segments frozen). The camera warnings are expected there. The UCLM config and its frozen test are unchanged.
+
 Freeze workflow: `--freeze` stores the current test video ids and hashes in the config. Every later run must reproduce that exact test set. To change it on purpose, run `--unfreeze`, edit the config, then `--freeze` again, and commit the config.
 
 | Path | Layer / responsibility |
