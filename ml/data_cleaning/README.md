@@ -58,6 +58,7 @@ ml/data_cleaning/
 ├── s05_import_labels/   stage 5 (import half): existing label files → per-frame labels and boxes
 ├── s07_quality/         stage 7: quality metrics, gates and HTML report before training
 ├── s08_materialize/     stage 8: train/val/test (Ultralytics layout) with leakage checks
+├── s08b_merge/          stage 8b: merge several s08 datasets (hardlinks) with combined leakage checks
 ├── s10_export/          stage 10: validated export with data.yaml, dataset card, checksums
 ├── profiles/            per-dataset JSON profiles (see profiles/README.md)
 ├── common/              code shared by stages (categories, profile loader, CSV, splits, review server)
@@ -86,6 +87,7 @@ License and consent are not tracked per video: they are stated only in the final
 | `s05_import_labels/` (stage 5, import half) | Read the dataset's own label files (UCLM: COCO `label.json` beside each video) for every kept frame and write a versioned label table: `frames.csv` (label state per frame), `boxes.csv` (boxes in frame pixels, unified class) and `meta.json`. Pseudo-labelling / tracking (stage 5b) needs a trained model and is not built. |
 | `s07_quality/` (stage 7) | Quality report before training: coverage per split / camera / location / subject, class sufficiency vs Ultralytics guidance, background share, box area, tiny boxes and centre heatmaps, lighting spread, optional background complexity, integrity and process status. Writes `metrics.json` + a self-contained `quality_report.html`; stops (exit 1) when a blocking gate in `config/quality_gates.json` fails. |
 | `s08_materialize/` (stage 8) | Build `images/{train,val,test}` and `labels/{train,val,test}` from the split assignment (kept, selected, labelled frames only; YOLO labels with the `common/categories.py` class order; hardlinks by default) plus `materialized_index.csv`, and check leakage: video/location in one split and no identical file across splits (blocking), subject/camera across splits and cross-split pHash near-duplicates (warning), every class in every split (blocking). `--check-only` checks without writing. |
+| `s08b_merge/` (stage 8b) | Merge several finished `s08_materialize` outputs (each keeps its own curation and split) into one tree of hardlinks, with a `dataset` column in `materialized_index.csv`; refuses unfinished or failed inputs, different classes, `frame_id` / file-name collisions and a failed combined leakage check. Not run by `run/`: run it by hand after each source's s08, then `s10_export`. |
 | `s10_export/` (stage 10) | Validate a materialized dataset (labels for every image and vice versa, YOLO lines in range, no empty split, classes in every split, readable images, index matches the tree) and write `data.yaml`, `DATASET_CARD.md` (license, consent, uses and limitations from a card config + counts, capture conditions, config hashes, quality gates and leakage), `checksums.sha256` and `export_meta.json`. Warns on every `TODO` card field and when images are not anonymized. `--check-only` validates without writing. |
 | `run/` (orchestrator) | Run the built stages in order from one pipeline file (see Quick start): derived paths, `--from`/`--to`, `--dry-run`, `--overwrite` forwarding, stop at the first failure, human checkpoint reminders and a run log under `<data_root>/runs/`. `pipeline.py` (config, stage order, paths, argv), `orchestrator.py` (execution, checkpoints, log), `cli.py`. Tests under `tests/run/`. |
 
@@ -385,6 +387,27 @@ Leakage checks (`config/materialize_config.json`):
 | `cli.py`, `__main__.py` | Argument parsing and exit codes only. |
 
 Tests mirror the layers under `tests/s08_materialize/`.
+
+### `s08b_merge/` (stage 8b: merge several s08 datasets)
+
+Combines finished `s08_materialize` outputs into one dataset after each source has its own curation (own `data_root`, split, redundancy and labels). Frames keep their split; nothing is re-selected or re-hashed (fingerprints come from the input indexes). Inputs are never modified. `run/` does not run it: it needs several pipelines' outputs.
+
+Run: `python -m ml.data_cleaning.s08b_merge --source uclm=ml/datasets/processed/uclm_v1 --source mock_attack=ml/datasets/mock_attack/processed/mock_attack_v1 [--name merged_v1] [--output ml/datasets/processed/<name>] [--config ml/data_cleaning/s08_materialize/config/materialize_config.json] [--link hardlink|copy] [--overwrite] [--check-only]`, then `python -m ml.data_cleaning.s10_export --dataset ml/datasets/processed/merged_v1 --card-config ml/data_cleaning/s10_export/config/merged_card.json`.
+
+Each `--source NAME=PATH` (at least two, names `[A-Za-z0-9_-]+`, distinct folders) must hold the `.materialize_dataset` marker, a `leakage_report.json` without blocking failures (warnings are allowed and carried: the merged status is the worst of the inputs and the combined checks), a `materialized_index.csv` whose files exist, and `DETECTION_CLASSES` as its classes (and as its `data.yaml` names when present). No `frame_id`, image or label path may be in two inputs. Any violation is listed and nothing is written (exit 1).
+
+Combined leakage reuses the s08 checks on the union with the s08 config's near-duplicate settings: `group:video_id` and `identical_files` (fail), cross-split `near_duplicates` (warn) and `class_coverage` (fail). The index has no other group column, so location / subject / camera stay checked per input; their results are kept under `datasets.<name>.checks` in the report.
+
+Output: `images/` and `labels/` per split as hardlinks to the input files (copies with `--link copy` or across filesystems, the s08 rule), `materialized_index.csv` (the s08 columns after a first `dataset` column), `leakage_report.json` (status, combined checks and counts, per-dataset path / status / counts / checks, link counts) and the s08 marker `.materialize_dataset` (needed by `s10_export`; its text names `s08b_merge`, and `--overwrite` only replaces a folder whose marker does). Exit codes: 0 merged; 1 inputs not mergeable or a blocking check failed; 2 bad arguments, unreadable inputs, invalid config or unsafe output (non-empty without `--overwrite`, not ours, inside or around an input).
+
+| Path | Layer / responsibility |
+|---|---|
+| `domain/merge.py` | Pure rules: `--source` spec, `data.yaml` names, per-input preconditions, class and collision checks, merged rows and frames for the s08 checks. |
+| `adapters/` | `inputs.py` (read an s08 folder), `output_tree.py` (marker-guarded output). Placement reuses `s08_materialize.adapters.output_tree.place_image`. |
+| `application/merge.py` | Use case: preconditions → s08 `run_checks` on the union → write tree and index, report and summary lines. |
+| `cli.py`, `__main__.py` | Argument parsing and exit codes only. |
+
+Tests under `tests/s08b_merge/`.
 
 ### `s10_export/` (stage 10: export, version, document)
 

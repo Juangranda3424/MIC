@@ -1,0 +1,29 @@
+{
+  "title": "UCLM + US Mock Attack firearm and knife detection frames (merged, curated)",
+  "version": "v1",
+  "sources": [
+    {
+      "name": "Action recognition and object detection dataset for firearm-related actions (UCLM)",
+      "url_or_reference": "Mendeley Data, Ruiz-Santaquiteria et al. (2023); described in Ruiz-Santaquiteria et al. (2024), 'Firearm-related action recognition and object detection dataset for video surveillance systems'",
+      "license": "CC BY-NC 3.0",
+      "notes": "Dataset name 'uclm' in materialized_index.csv; curated as uclm_v1 (see its card). Non-commercial use only; attribute the authors."
+    },
+    {
+      "name": "US Real-time gun detection in CCTV (Mock Attack)",
+      "url_or_reference": "https://deepknowledge-us.github.io/US-Real-time-gun-detection-in-CCTV-An-open-problem-dataset/",
+      "license": "CC BY-NC 4.0",
+      "notes": "Dataset name 'mock_attack' in materialized_index.csv; curated as mock_attack_v1 (see its card). Cite Salazar González et al., 'Real-time gun detection in CCTV: An open problem', Neural Networks 2020, doi 10.1016/j.neunet.2020.09.013. Non-commercial use only; attribute the authors."
+    }
+  ],
+  "consent": null,
+  "intended_use": "Academic research on weapon detection in CCTV footage: training and evaluating object detectors (Ultralytics YOLO) in internal experiments.",
+  "out_of_scope_use": "Commercial use (both source licenses are non-commercial); identifying, profiling or tracking people; deployment or any decision affecting real people without anonymization and further validation; redistribution as a deliverable while faces are not anonymized.",
+  "authors": "TODO",
+  "contact": "TODO",
+  "anonymized": false,
+  "known_limitations": [
+    "Merge of uclm_v1 and mock_attack_v1 by s08b_merge: each source keeps its own curation, split and limitations (see their cards); the merged leakage checks cover video_id, identical files, cross-split near-duplicates and class coverage only.",
+    "objeto_no_peligroso has no images or boxes; cuchillo comes only from Mock Attack and its boxes are few compared with arma_de_fuego.",
+    "Images contain faces: anonymization (stage 3) has not been done."
+  ]
+}
