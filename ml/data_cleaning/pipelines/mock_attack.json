@@ -1,0 +1,14 @@
+{
+  "name": "mock_attack",
+  "description": "US Real-time gun detection in CCTV, Mock Attack subset: flat folder of images with VOC xml to the exported YOLO dataset mock_attack_v1. Own data_root (ml/datasets/mock_attack) so its interim, labels, reports and runs never overwrite UCLM outputs. Put the images in the git-ignored raw_input folder or pass --raw-input DIR. Run from the repository root: the split and redundancy config paths in extra_args are relative to it.",
+  "profile": "mock_attack",
+  "raw_input": "ml/datasets/mock_attack/raw/Images",
+  "data_root": "ml/datasets/mock_attack",
+  "labels_version": "v1",
+  "dataset_name": "mock_attack_v1",
+  "card_config": "mock_attack",
+  "extra_args": {
+    "s00_split": ["--config", "ml/data_cleaning/s00_split/config/split_groups_mock_attack.json"],
+    "s02_redundancy": ["--config", "ml/data_cleaning/s02_redundancy/config/redundancy_config_mock_attack.json"]
+  }
+}
