@@ -19,6 +19,13 @@ the tree, only the files this stage owns::
 Re-running replaces those four files and nothing else. ``--check-only``
 validates (tree and card config) without writing anything.
 
+A ``s08b_merge`` output (its ``leakage_report.json`` has ``"mode": "merge"``)
+is documented per source: profiles (from each source's labels ``meta.json``
+via its leakage report, else its ``export_meta.json``), counts per dataset x
+split, each source's leakage checks, an ``s08b_merge`` processing row and the
+commands that rebuild it. ``--quality-dir`` then also takes ``NAME=DIR`` once per
+source (NAME as in the merge); a single plain ``DIR`` keeps one gate table.
+
 Every ``TODO`` placeholder in the card config prints a warning; so does a
 card config with ``anonymized: false`` (images contain faces: experiments
 only, not for delivery).
@@ -31,12 +38,17 @@ Usage:
         [--card-config ml/data_cleaning/s10_export/config/uclm_card.json] \\
         [--quality-dir ml/datasets/reports] [--labels-dir ml/datasets/labels/v1] \\
         [--manifest ml/datasets/interim/manifest.csv] [--version v1] [--check-only]
+    python -m ml.data_cleaning.s10_export --dataset ml/datasets/processed/merged_v1 \\
+        --card-config ml/data_cleaning/s10_export/config/merged_card.json \\
+        --quality-dir uclm=ml/datasets/reports/v1 \\
+        --quality-dir mock_attack=ml/datasets/mock_attack/reports/v1
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -48,7 +60,8 @@ from .adapters.files import digest_files, load_json, sha256_file, write_text_ato
 from .adapters.git_info import git_commit
 from .adapters.tree_scan import scan_tree
 from .application.export import (
-    INDEX_COLUMNS, META, ConfigFile, ExportContext, precondition_errors, render_outputs,
+    INDEX_COLUMNS, MERGE_STAGE, META, ConfigFile, ExportContext, is_merged, precondition_errors,
+    producer_stage, render_outputs,
 )
 from .domain.card import NOT_ANONYMIZED
 from .domain.card_config import CardConfig
@@ -68,6 +81,7 @@ DEFAULT_CONFIGS = {
     "s07_quality": PACKAGE / "s07_quality/config/quality_gates.json",
     "s08_materialize": PACKAGE / "s08_materialize/config/materialize_config.json",
 }
+NAMED_DIR = re.compile(r"^([A-Za-z0-9_.-]+)=(.+)$")
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -77,8 +91,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--dataset", type=Path, required=True,
                         help="s08_materialize output folder.")
     parser.add_argument("--card-config", type=Path, default=DEFAULT_CARD)
-    parser.add_argument("--quality-dir", type=Path, default=None,
-                        help="Folder with the s07_quality metrics.json.")
+    parser.add_argument("--quality-dir", action="append", default=None, metavar="[NAME=]DIR",
+                        help="Folder with the s07_quality metrics.json; for a merged dataset "
+                             "NAME=DIR once per source.")
     parser.add_argument("--labels-dir", type=Path, default=None,
                         help="Labels version folder with meta.json (gives the profile).")
     parser.add_argument("--manifest", type=Path, default=None,
@@ -120,10 +135,84 @@ def _read_optional_json(path: Path | None) -> dict | None:
     return None if path is None else load_json(path)
 
 
+def _quality_dirs(values: list[str] | None) -> tuple[Path | None, dict[str, Path] | None]:
+    """Split ``--quality-dir`` values into one plain DIR or ``{NAME: DIR}``; ValueError if mixed."""
+    if not values:
+        return None, None
+    named = [NAMED_DIR.match(value) for value in values]
+    if not any(named):
+        if len(values) > 1:
+            raise ValueError("--quality-dir: give one DIR, or NAME=DIR once per merged source")
+        return Path(values[0]), None
+    if not all(named):
+        raise ValueError("--quality-dir: do not mix DIR and NAME=DIR")
+    dirs: dict[str, Path] = {}
+    for match in named:
+        if match.group(1) in dirs:
+            raise ValueError(f"--quality-dir: {match.group(1)!r} given twice")
+        dirs[match.group(1)] = Path(match.group(2))
+    return None, dirs
+
+
+def _project_path(path: str) -> Path:
+    """A recorded path: repository-relative ones are taken from the project root."""
+    return Path(path) if Path(path).is_absolute() else PROJECT_ROOT / path
+
+
+def _try_json(path: Path) -> dict:
+    try:
+        return load_json(path) if path.is_file() else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _source_profile(folder: Path) -> str | None:
+    """A source's profile: its labels meta.json (via its leakage report), else its export_meta."""
+    labels_dir = (_try_json(folder / "leakage_report.json").get("inputs") or {}).get("labels_dir")
+    if labels_dir:
+        profile = _try_json(_project_path(labels_dir) / "meta.json").get("profile")
+        if profile:
+            return profile
+    return _try_json(folder / META).get("profile")
+
+
+def _merge_sources(leakage: dict) -> list[dict]:
+    """Name, displayed path, profile and card of each merged source."""
+    sources = []
+    for name, path in ((leakage.get("inputs") or {}).get("sources") or {}).items():
+        folder = _project_path(path)
+        card = folder / "DATASET_CARD.md"
+        sources.append({"name": name, "path": _display(folder),
+                        "profile": _source_profile(folder),
+                        "card": _display(card) if card.is_file() else None})
+    return sources
+
+
+def _merge_configs(args, leakage: dict) -> list[ConfigFile]:
+    config = (leakage.get("inputs") or {}).get("config") or DEFAULT_CONFIGS["s08_materialize"]
+    return [_config_file(MERGE_STAGE, config), _config_file("s10_export_card", args.card_config)]
+
+
+def _named_quality(named: dict[str, Path] | None, leakage: dict) -> dict[str, dict] | None:
+    if named is None:
+        return None
+    if not is_merged(leakage):
+        raise ValueError("--quality-dir NAME=DIR needs a merged (s08b_merge) dataset")
+    known = (leakage.get("inputs") or {}).get("sources") or {}
+    unknown = sorted(set(named) - set(known))
+    if unknown:
+        raise ValueError(f"--quality-dir names not in the merge: {', '.join(unknown)} "
+                         f"(sources: {', '.join(known)})")
+    return {name: load_json(folder / "metrics.json") for name, folder in named.items()}
+
+
 def _read_context(args, leakage: dict) -> ExportContext:
     """Read every input; raises OSError / ValueError when one is unreadable or invalid."""
     card = CardConfig.from_dict(load_json(args.card_config))
-    quality = _read_optional_json(args.quality_dir / "metrics.json" if args.quality_dir else None)
+    merged = is_merged(leakage)
+    quality_dir, named = _quality_dirs(args.quality_dir)
+    quality = _read_optional_json(quality_dir / "metrics.json" if quality_dir else None)
+    quality_by_source = _named_quality(named, leakage)
     labels_meta = _read_optional_json(args.labels_dir / "meta.json" if args.labels_dir else None)
     manifest = (read_rows(args.manifest, MANIFEST_COLUMNS, "manifest")
                 if args.manifest is not None else None)
@@ -136,10 +225,14 @@ def _read_context(args, leakage: dict) -> ExportContext:
         created_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         git_commit=git_commit(PACKAGE),
         classes=DETECTION_CLASSES,
-        index_rows=read_rows(args.dataset / "materialized_index.csv", INDEX_COLUMNS,
+        index_rows=read_rows(args.dataset / "materialized_index.csv",
+                             ["dataset", *INDEX_COLUMNS] if merged else INDEX_COLUMNS,
                              "materialized index"),
         leakage=leakage, quality=quality, labels_meta=labels_meta, manifest_rows=manifest,
-        configs=_configs(args, leakage, quality))
+        configs=_merge_configs(args, leakage) if merged else _configs(args, leakage, quality),
+        sources=_merge_sources(leakage) if merged else None,
+        quality_by_source=quality_by_source,
+        quality_dirs=None if named is None else {n: _display(d) for n, d in named.items()})
 
 
 def _print_errors(title: str, errors) -> None:
@@ -175,9 +268,15 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as exc:
         print(f"ERROR: cannot read {report}: {exc}", file=sys.stderr)
         return 2
-    failed = precondition_errors((dataset / MARKER).is_file(), MARKER, leakage)
+    marker = dataset / MARKER
+    try:
+        marker_text = marker.read_text(encoding="utf-8") if marker.is_file() else ""
+    except (OSError, UnicodeDecodeError):
+        marker_text = ""
+    stage = producer_stage(leakage, marker_text)
+    failed = precondition_errors(marker.is_file(), MARKER, leakage, stage)
     if failed:
-        _print_errors("not an exportable s08_materialize output", failed)
+        _print_errors(f"not an exportable {stage} output", failed)
         return 1
     try:
         ctx = _read_context(args, leakage)
