@@ -18,6 +18,7 @@ from ml.data_cleaning.run.pipeline import (
     command_line,
     derive_paths,
     load_pipeline,
+    option_value,
     select_stages,
 )
 
@@ -114,6 +115,44 @@ class ConfigValidationTest(unittest.TestCase):
             load_pipeline("no_such_pipeline")
 
 
+class MockAttackPipelineTest(unittest.TestCase):
+    def setUp(self):
+        self.config = load_pipeline("mock_attack")
+        self.paths = derive_paths(self.config.data_root, self.config.labels_version,
+                                  self.config.dataset_name)
+
+    def test_shipped_mock_attack_pipeline_has_its_own_data_root(self):
+        config = self.config
+        self.assertEqual(config.profile, "mock_attack")
+        self.assertEqual(config.data_root, PROJECT_ROOT / "ml/datasets/mock_attack")
+        self.assertEqual(config.dataset_name, "mock_attack_v1")
+        self.assertEqual(config.card_config,
+                         PACKAGE_DIR / "s10_export/config/mock_attack_card.json")
+        self.assertNotEqual(config.data_root, load_pipeline("uclm").data_root)
+
+    def test_argv_uses_mock_attack_configs_and_profile(self):
+        def last(stage, option):
+            return option_value(build_argv(stage, self.config, self.paths), option)
+        self.assertEqual(last("s00_split", "--config"),
+                         "ml/data_cleaning/s00_split/config/split_groups_mock_attack.json")
+        self.assertEqual(
+            last("s02_redundancy", "--config"),
+            "ml/data_cleaning/s02_redundancy/config/redundancy_config_mock_attack.json")
+        for stage in ("s00_register", "s01_extract", "s05_import_labels"):
+            with self.subTest(stage=stage):
+                self.assertEqual(last(stage, "--profile"), "mock_attack")
+        for name in ("s00_split", "s02_redundancy"):
+            self.assertTrue((PROJECT_ROOT / last(name, "--config")).is_file())
+
+    def test_every_derived_path_is_under_the_mock_attack_root(self):
+        root = PROJECT_ROOT / "ml/datasets/mock_attack"
+        for stage in STAGES:
+            for arg in build_argv(stage, self.config, self.paths):
+                if arg.startswith(str(PROJECT_ROOT / "ml/datasets")):
+                    with self.subTest(stage=stage, arg=arg):
+                        self.assertTrue(Path(arg).is_relative_to(root))
+
+
 class PathsTest(unittest.TestCase):
     def test_paths_follow_the_stage_defaults_layout(self):
         paths = derive_paths(Path("/data"), "v2", "set_v2")
@@ -175,7 +214,8 @@ class ArgvTest(unittest.TestCase):
             "s01_extract": ["--input", "/videos", "--manifest", f"{r}/interim/manifest.csv",
                             "--assignment", f"{r}/interim/split_assignment.csv",
                             "--frames-dir", f"{r}/interim/frames",
-                            "--index", f"{r}/interim/frames_index.csv"],
+                            "--index", f"{r}/interim/frames_index.csv",
+                            "--profile", "uclm"],
             "s02_redundancy": ["--index", f"{r}/interim/frames_index.csv",
                                "--frames-dir", f"{r}/interim/frames",
                                "--output", f"{r}/interim/redundancy_index.csv"],
@@ -222,6 +262,12 @@ class ArgvTest(unittest.TestCase):
             data_root=str(self.root), extra_args={"s01_extract": ["--limit", "2"]}))
         argv = build_argv("s01_extract", config, self.paths, overwrite=True)
         self.assertEqual(argv[-3:], ["--overwrite", "--limit", "2"])
+
+    def test_extract_receives_the_pipeline_profile(self):
+        config = PipelineConfig.from_dict(valid_dict(data_root=str(self.root),
+                                                     profile="mock_attack"))
+        argv = build_argv("s01_extract", config, self.paths)
+        self.assertEqual(argv[-2:], ["--profile", "mock_attack"])
 
     def test_event_windows_are_passed_only_when_the_file_exists(self):
         self.paths.event_windows.parent.mkdir(parents=True)
