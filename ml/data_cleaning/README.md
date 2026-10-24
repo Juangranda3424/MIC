@@ -129,6 +129,8 @@ The run fails (exit 1) when:
 
 Warnings only (known UCLM limitations): subjects shared across splits, cameras missing from a split.
 
+Mock Attack has its own frozen config, `s00_split/config/split_groups_mock_attack.json` (pass it with `--config`): `location_id` is the camera view, so each camera lands in one split: train `Cam5` (173 of the 210 knife boxes), val `Cam1`, test `Cam7` (7 segments frozen). The camera warnings are expected there. The UCLM config and its frozen test are unchanged.
+
 Freeze workflow: `--freeze` stores the current test video ids and hashes in the config. Every later run must reproduce that exact test set. To change it on purpose, run `--unfreeze`, edit the config, then `--freeze` again, and commit the config.
 
 | Path | Layer / responsibility |
@@ -213,6 +215,8 @@ Config (`s02_redundancy/config/redundancy_config.json`):
 The thresholds come from `legacy/audit_duplicates.py` (Hamming 4; MSE on 128x128 gray: < 5 practically the same frame, 5..25 compression noise or minimal motion, > 25 similar in structure only). Validation is strict: unknown keys, booleans as numbers, `max_hamming` outside 0..64, negative `max_mse`, `thumb_size` outside 8..1024 or a non-boolean `apply` exit 1.
 
 Report-only vs apply: with `apply: false` (default) every row keeps `selected=true` and downstream stages use every frame; the `redundant` column is only a measurement. The flow says measure before deciding, because over-pruning removes rare cases. Switch `apply` to `true` (then `selected=false` on redundant rows) only after the review below shows an acceptable over-pruning rate, re-run the stage and commit the config.
+
+Mock Attack (`profiles/mock_attack.json`) has its own config, `s02_redundancy/config/redundancy_config_mock_attack.json` (`max_mse` 1.2, `apply: true`); pass it with `--config`. Its 2 fps fixed cameras give near-empty pairs with MSE below 1.5 when nothing changes, while every pair judged different had MSE 4.5 or more, so the default 25 pruned real changes (43.3% over-pruning on 30 pairs). UCLM keeps the default config.
 
 Exit codes: 0 ok; 1 an unreadable frame or a config rule broke; 2 unreadable or invalid inputs (missing file or column, bad JSON, invalid event windows).
 
