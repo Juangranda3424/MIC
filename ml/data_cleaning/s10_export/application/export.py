@@ -2,6 +2,11 @@
 
 Pure orchestration over already-read inputs: the CLI reads files and
 computes digests, this module decides what to write.
+
+A merged dataset (``leakage_report.json`` with ``"mode": "merge"``, written by
+``s08b_merge``) is documented per source: processing is the ``s08b_merge`` row,
+reproduce runs each source pipeline then the merge, and ``export_meta.json``
+gains a ``datasets`` block. Without that mode nothing changes.
 """
 
 from __future__ import annotations
@@ -23,6 +28,8 @@ META = "export_meta.json"
 OWNED_FILES = (DATA_YAML, CARD, CHECKSUMS, META)
 INDEX_COLUMNS = ["frame_id", "video_id", "split", "label_state", "image_rel_path",
                  "label_rel_path"]
+SINGLE_STAGE = "s08_materialize"
+MERGE_STAGE = "s08b_merge"
 
 
 @dataclass(frozen=True)
@@ -55,15 +62,31 @@ class ExportContext:
     labels_meta: dict | None
     manifest_rows: list[dict] | None
     configs: list[ConfigFile]
+    # Merged datasets only: one dict per source (name, path, profile, card; paths as displayed).
+    sources: list[dict] | None = None
+    # Per-source ``--quality-dir NAME=DIR``: {name: metrics.json} and {name: displayed DIR}.
+    quality_by_source: dict[str, dict] | None = None
+    quality_dirs: dict[str, str] | None = None
 
 
-def precondition_errors(marker_present: bool, marker: str, leakage: dict | None) -> list[str]:
-    """Return why the folder is not a finished ``s08_materialize`` output (empty when it is)."""
+def is_merged(leakage: dict | None) -> bool:
+    """True when the leakage report was written by ``s08b_merge``."""
+    return (leakage or {}).get("mode") == "merge"
+
+
+def producer_stage(leakage: dict | None, marker_text: str = "") -> str:
+    """The stage that writes this kind of folder: ``s08b_merge`` or ``s08_materialize``."""
+    return MERGE_STAGE if is_merged(leakage) or MERGE_STAGE in marker_text else SINGLE_STAGE
+
+
+def precondition_errors(marker_present: bool, marker: str, leakage: dict | None,
+                        stage: str = SINGLE_STAGE) -> list[str]:
+    """Return why the folder is not a finished ``stage`` output (empty when it is)."""
     errors = []
     if not marker_present:
-        errors.append(f"no {marker}: the dataset dir was not written by s08_materialize")
+        errors.append(f"no {marker}: the dataset dir was not written by {stage}")
     if leakage is None:
-        errors.append("no leakage_report.json: run s08_materialize first")
+        errors.append(f"no leakage_report.json: run {stage} first")
     else:
         failed = [c.get("id", "?") for c in leakage.get("checks", []) if c.get("status") == "fail"]
         if failed or leakage.get("status") == "fail":
@@ -112,15 +135,57 @@ def _parameters(ctx: ExportContext) -> dict[str, str]:
     return params
 
 
+def _merge_parameters(ctx: ExportContext) -> dict[str, str]:
+    """Key parameters of a merged dataset: the merge itself and the card."""
+    sources = (ctx.leakage.get("inputs") or {}).get("sources") or {}
+    link = ctx.leakage.get("link") or {}
+    return {
+        MERGE_STAGE: (f"sources {_pairs_eq(sources)}; requested {link.get('requested', '?')}, "
+                      f"link hardlink {link.get('hardlink', '?')} / copy {link.get('copy', '?')}, "
+                      f"status {ctx.leakage.get('status', 'unknown')}"),
+        "s10_export_card": f"version {ctx.version}, anonymized {str(ctx.card.anonymized).lower()}",
+    }
+
+
+def _pairs_eq(mapping: dict) -> str:
+    return ", ".join(f"{key}={value}" for key, value in mapping.items())
+
+
 def processing_steps(ctx: ExportContext) -> list[dict]:
     """One row per stage config (in pipeline order) with its key parameters."""
-    params = _parameters(ctx)
+    params = _merge_parameters(ctx) if is_merged(ctx.leakage) else _parameters(ctx)
     return [{"stage": c.stage, "config": c.path, "sha256": c.sha256,
              "parameters": params.get(c.stage, "")} for c in ctx.configs]
 
 
+def _config_path(ctx: ExportContext, stage: str) -> str | None:
+    return next((c.path for c in ctx.configs if c.stage == stage), None)
+
+
+def _merge_reproduce(ctx: ExportContext) -> list[str]:
+    """Each source pipeline, then the merge, then this export."""
+    sources = (ctx.leakage.get("inputs") or {}).get("sources") or {}
+    config = _config_path(ctx, MERGE_STAGE)
+    merge = ("python -m ml.data_cleaning.s08b_merge "
+             + " ".join(f"--source {name}={path}" for name, path in sources.items())
+             + (f" --config {config}" if config else "")
+             + f" --output {ctx.dataset_display}")
+    quality = "".join(f" --quality-dir {name}={path}"
+                      for name, path in (ctx.quality_dirs or {}).items())
+    return [
+        "# each source: its pipeline file (pipelines/<name>.json); add --raw-input DIR when "
+        "the raw data is not at the pipeline's raw_input",
+        *(f"python -m ml.data_cleaning.run --pipeline {name}" for name in sources),
+        merge,
+        f"python -m ml.data_cleaning.s10_export --dataset {ctx.dataset_display} "
+        f"--card-config {ctx.card_display} --version {ctx.version}{quality}",
+    ]
+
+
 def reproduce_commands(ctx: ExportContext) -> list[str]:
     """Commands that rebuild this dataset (inputs as recorded by the stage reports)."""
+    if is_merged(ctx.leakage):
+        return _merge_reproduce(ctx)
     inputs = ctx.leakage.get("inputs") or {}
     profile = _profile(ctx) or "<profile>"
     labels_version = (ctx.labels_meta or {}).get("version", ctx.version)
@@ -150,9 +215,37 @@ def _quality_summary(quality: dict | None) -> dict | None:
                       for g in quality.get("gates", [])]}
 
 
-def build_meta(ctx: ExportContext, counts: dict) -> dict:
-    """The ``export_meta.json`` content."""
-    return {
+def source_entries(ctx: ExportContext) -> list[dict] | None:
+    """Per-source facts of a merged dataset (None when it is not merged).
+
+    Counts come from this dataset's own index grouped by its ``dataset``
+    column; status, checks and frames from the merged leakage report.
+    """
+    if ctx.sources is None:
+        return None
+    datasets = ctx.leakage.get("datasets") or {}
+    entries = []
+    for source in ctx.sources:
+        name = source["name"]
+        recorded = datasets.get(name) or {}
+        rows = [row for row in ctx.index_rows if row.get("dataset") == name]
+        quality = (ctx.quality_by_source or {}).get(name)
+        entries.append({**source, "images": len(rows), "frames": recorded.get("frames"),
+                        "status": recorded.get("status"), "checks": recorded.get("checks", []),
+                        "counts": count_index(rows, ctx.classes),
+                        "quality": _quality_summary(quality)})
+    return entries
+
+
+def _meta_datasets(entries: list[dict]) -> dict:
+    return {e["name"]: {key: e.get(key) for key in ("path", "profile", "card", "frames",
+                                                  "images", "status", "counts", "quality")}
+            for e in entries}
+
+
+def build_meta(ctx: ExportContext, counts: dict, entries: list[dict] | None = None) -> dict:
+    """The ``export_meta.json`` content (plus ``datasets`` for a merged dataset)."""
+    meta = {
         "schema_version": 1,
         "name": ctx.dataset_name,
         "version": ctx.version,
@@ -168,6 +261,9 @@ def build_meta(ctx: ExportContext, counts: dict) -> dict:
         "leakage_status": ctx.leakage.get("status"),
         "files": {"checksums": CHECKSUMS, "card": CARD, "data_yaml": DATA_YAML},
     }
+    if entries is not None:
+        meta["datasets"] = _meta_datasets(entries)
+    return meta
 
 
 def render_outputs(ctx: ExportContext, digests: dict[str, str] | None) -> tuple[dict[str, str], dict]:
@@ -176,12 +272,14 @@ def render_outputs(ctx: ExportContext, digests: dict[str, str] | None) -> tuple[
     capture = None
     if ctx.manifest_rows is not None:
         capture = capture_summary(ctx.manifest_rows, {r["video_id"] for r in ctx.index_rows})
+    entries = source_entries(ctx)
     card = render_card(CardInputs(
         config=ctx.card, version=ctx.version, created_at=ctx.created_at,
         git_commit=ctx.git_commit, profile=_profile(ctx), classes=ctx.classes, counts=counts,
         capture=capture, processing=processing_steps(ctx), quality=_quality_summary(ctx.quality),
-        leakage=ctx.leakage, reproduce=reproduce_commands(ctx)))
+        leakage=ctx.leakage, reproduce=reproduce_commands(ctx), sources=entries,
+        quality_per_source=ctx.quality_by_source is not None))
     files = {DATA_YAML: render_data_yaml(ctx.classes), CARD: card}
     if digests is not None:
         files[CHECKSUMS] = render_checksums(digests)
-    return files, build_meta(ctx, counts)
+    return files, build_meta(ctx, counts, entries)
