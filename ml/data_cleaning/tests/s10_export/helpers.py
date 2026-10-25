@@ -100,3 +100,65 @@ class Materialized:
         """Every file under the dataset dir (relative path -> bytes)."""
         return {str(p.relative_to(self.dir)): p.read_bytes()
                 for p in sorted(self.dir.rglob("*")) if p.is_file()}
+
+
+# Merged fixture: frame -> source dataset name (the s08b_merge `dataset` column).
+MERGED_SOURCE = {"G1_f0": "a", "N1_f0": "a", "G3_f0": "a", "G2_f0": "b", "E2_f0": "b",
+                 "N3_f0": "b"}
+
+
+def _source_checks(status: str) -> list[dict]:
+    return [{"id": "group:video_id", "status": "pass", "message": "ok"},
+            {"id": "group:camera_id", "status": status, "message": f"camera {status}"}]
+
+
+class Merged(Materialized):
+    """A dataset folder as ``s08b_merge`` writes it, plus its two source folders.
+
+    Source ``a`` records its profile in the labels ``meta.json`` its leakage
+    report points to; source ``b`` only in its ``export_meta.json``.
+    """
+
+    def __init__(self, base: Path):
+        super().__init__(base)
+        index = self.dir / "materialized_index.csv"
+        with index.open(newline="", encoding="utf-8") as fh:
+            rows = list(csv.DictReader(fh))
+        with index.open("w", newline="", encoding="utf-8") as fh:
+            writer = csv.DictWriter(fh, fieldnames=["dataset", *INDEX_COLUMNS])
+            writer.writeheader()
+            writer.writerows({"dataset": MERGED_SOURCE[r["frame_id"]], **r} for r in rows)
+        self.sources = {"a": base / "sources" / "a_v1", "b": base / "sources" / "b_v1"}
+        labels_a = write_json(base / "labels_a" / "meta.json", {"version": "v1", "profile": "pa"})
+        write_json(self.sources["a"] / "leakage_report.json",
+                   {"status": "warn", "inputs": {"labels_dir": str(labels_a.parent)}})
+        write_json(self.sources["b"] / "leakage_report.json", {"status": "pass", "inputs": {}})
+        write_json(self.sources["b"] / "export_meta.json", {"profile": "pb"})
+        for folder in self.sources.values():
+            (folder / "DATASET_CARD.md").write_text("# source card\n", encoding="utf-8")
+        self.config = write_json(base / "materialize_config.json", {"seed": 42})
+        write_json(self.dir / "leakage_report.json", {
+            "schema_version": 1, "mode": "merge", "status": "warn",
+            "inputs": {"sources": {name: str(path) for name, path in self.sources.items()},
+                       "config": str(self.config)},
+            "config": {"blocking_group_keys": ["video_id"], "warning_group_keys": [],
+                       "near_duplicate_max_hamming": 4},
+            "checks": [{"id": "group:video_id", "status": "pass", "message": "combined ok"}],
+            "datasets": {
+                "a": {"path": str(self.sources["a"]), "status": "warn", "frames": 3,
+                      "checks": _source_checks("warn")},
+                "b": {"path": str(self.sources["b"]), "status": "pass", "frames": 3,
+                      "checks": _source_checks("pass")}},
+            "link": {"requested": "hardlink", "hardlink": 6, "copy": 0},
+            "output": str(self.dir)})
+        (self.dir / MARKER).write_text("created by python -m ml.data_cleaning.s08b_merge\n",
+                                       encoding="utf-8")
+
+
+def metrics(warnings: int, detail: str) -> dict:
+    """A minimal s07_quality ``metrics.json``."""
+    return {"gate_summary": {"total": 1, "passed": 1 - warnings, "warnings": warnings,
+                             "blocking_failed": 0},
+            "gates": [{"id": "tiny_boxes", "severity": "warning",
+                       "status": "warn" if warnings else "pass", "detail": detail}],
+            "inputs": {}, "process": {}}
