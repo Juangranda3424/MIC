@@ -1,0 +1,13 @@
+fastapi
+uvicorn
+pydantic
+python-dotenv
+opencv-python
+sqlalchemy
+asyncpg 
+PyJWT
+slowapi
+bcrypt
+cryptography
+redis
+httpx

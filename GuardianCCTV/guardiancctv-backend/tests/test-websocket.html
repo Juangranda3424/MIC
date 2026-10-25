@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stream de Cámara en Vivo</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            text-align: center;
+            background-color: #f4f4f9;
+            margin-top: 50px;
+        }
+        #video-container {
+            margin: 20px auto;
+            max-width: 640px;
+            border: 2px solid #ccc;
+            border-radius: 8px;
+            overflow: hidden;
+            background-color: #000;
+        }
+        img {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+        #status {
+            font-weight: bold;
+            color: #555;
+            margin-bottom: 10px;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Monitoreo de Cámara en Vivo</h1>
+    <div id="status">Desconectado</div>
+    
+    <div id="video-container">
+        <!-- Aquí se mostrarán los frames que envíe el WebSocket -->
+        <img id="cameraStream" alt="Esperando stream de cámara..." />
+    </div>
+
+    <script>
+        // Configuración de la conexión
+        const cameraId = 1; // Cambia esto por el ID de tu cámara
+        const token = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxIiwiZW1haWwiOiJhZG1pbmlzdHJhZHByQGd1YXJkaWFuY2N0di5jb20iLCJqdGkiOiIzNWZiNzMyNS05ZGM1LTRkYmUtYmFhZS1iNTQ1NTAyMmVjYzYiLCJyb2xlX2lkIjoxLCJ0eXBlIjoiYWNjZXNzIiwiZXhwIjoxNzkyMjk1NDg0LCJpYXQiOjE3OTIyOTQ1ODR9.cf6hEEgIAWGPUktU5y4t2FyWOkvRAEz9m7Y4NH_IyhINziHyoq3nYpQrQt0hJnKq8iuRDhn0Cp-SKmc_cDd48aoqeJIdQ5PkQFZP9DU1imjPHTEqeKf3UU6rwOE3Sao3DLH5SeaoBQnBdtmyx0DwLfI8UNJXFQ_oiKpGZyvq2Rp5Y6CYgD9kDz574_TNi18x6xBg8nR0poWXG2xVD9Qpe2_2lstfb1rqgGcaMYtpWxhq9nHOymJYv0UP1Dz3az2FXY3yYuR6KnMoeWfC2VwDMiZcNPVJNt2VZr3TGRRnTdJnPmun-dbUcnj1Oskph5zvku5oRAD3yB0a4Z5J8KoGVA"
+        
+        // Construye la URL del WebSocket (asegúrate de usar ws:// o wss:// según corresponda)
+        const wsUrl = `ws://localhost:8000/ws/camera/${cameraId}?token=${token}`;
+        
+        const statusDiv = document.getElementById("status");
+        const imgElement = document.getElementById("cameraStream");
+
+        const ws = new WebSocket(wsUrl);
+
+        // Importante: Indicar que recibiremos datos binarios (Blob)
+        ws.binaryType = "blob";
+
+        ws.onopen = function(event) {
+            statusDiv.textContent = "Conectado al servidor. Recibiendo video...";
+            statusDiv.style.color = "green";
+        };
+
+        ws.onmessage = function(event) {
+            // El backend envía un binario (bytes JPEG) en cada frame
+            if (event.data instanceof Blob) {
+                // Creamos una URL temporal para el Blob de la imagen
+                const imageUrl = URL.createObjectURL(event.data);
+                imgElement.src = imageUrl;
+
+                // Liberamos la memoria de la URL anterior para evitar fugas de memoria (memory leaks)
+                imgElement.onload = () => {
+                    URL.revokeObjectURL(imageUrl);
+                };
+            } else {
+                // Si el servidor manda texto plano o JSON de error
+                console.log("Mensaje del servidor:", event.data);
+                statusDiv.textContent = "Mensaje: " + event.data;
+            }
+        };
+
+        ws.onerror = function(error) {
+            console.error("Error en WebSocket:", error);
+            statusDiv.textContent = "Error en la conexión WebSocket.";
+            statusDiv.style.color = "red";
+        };
+
+        ws.onclose = function(event) {
+            statusDiv.textContent = "Conexión cerrada.";
+            statusDiv.style.color = "orange";
+        };
+    </script>
+
+</body>
+</html>
