@@ -1,0 +1,350 @@
+@layer tailwind-base, primereact, tailwind-utilities, custom-components;
+
+/* VITE ONLY: In "styled" mode you must add the PrimeReact Theme here. Do NOT include in "unstyled" mode */
+@import 'primereact/resources/themes/lara-light-blue/theme.css';
+
+@layer tailwind-base {
+	@tailwind base;
+}
+
+@layer tailwind-utilities {
+	@tailwind components;
+	@tailwind utilities;
+}
+
+body, html, #root {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+}
+
+
+/* Clases Globales de Margen */
+.m-05 {
+	margin: 0.5rem;
+}
+
+.p-05 {
+	padding: 0.5rem;
+}
+
+.m-05l {
+	margin-left: 0.5rem;
+}
+
+.m-05r {
+	margin-right: 0.5rem;
+}
+
+.m-05t {
+	margin-top: 0.5rem;
+}
+
+.m-05b {
+	margin-bottom: 0.5rem;
+}
+
+/* Formatos de Letras Globales */
+.font-bold {
+	font-weight: bold;
+}
+
+.font-extrabold {
+	font-weight: 800;
+}
+
+.font-align-center {
+	text-align: center;
+}
+
+.font-style-normal {
+	font-style: normal !important;
+}
+
+.font-style-italic {
+	font-style: italic !important;
+}
+
+.font-size {
+    /* Mínimo 4rem, fluido basado en la pantalla, máximo 10rem */
+    font-size: clamp(5rem, 10vw, 10rem); 
+    margin: 0;
+    padding: 0;
+}
+
+/* Colores */
+:root {
+	--primary-color: #2563eb;
+	--secondary-color: #000000;
+	--tertiary-color: #ffffff;
+	--background-color: #F9FAFB;
+
+	/* Variables específicas para el módulo de cámaras */
+	--bg-light: #f9fafb;
+	--border-light: #e5e7eb;
+	--text-main: #1f2937;
+	--text-muted: #6b7280;
+	--text-light: #9ca3af;
+}
+
+/* Botones */
+.p-button-label {
+	font-weight: 400 !important;
+}
+
+/* Dialogos View */
+.p-dialog .p-dialog-header {
+	padding: 0.5rem !important;
+}
+
+@layer custom-components {
+
+	/* =========================================
+     TABLA / HEADER DE CÁMARAS
+  ========================================= */
+	.cam-header-actions {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		align-items: center;
+		gap: 1rem;
+		background-color: var(--tertiary-color);
+		padding: 1rem;
+		border-radius: 12px;
+		border: 1px solid var(--border-light);
+	}
+
+	.cam-header-group {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+	}
+
+	.cam-header-title {
+		font-weight: 600;
+		color: #374151;
+	}
+
+	.cam-loading {
+		display: flex;
+		justify-content: center;
+		padding: 3rem 0;
+	}
+
+	.cam-empty-state {
+		text-align: center;
+		padding: 3rem 0;
+		background-color: var(--tertiary-color);
+		border-radius: 12px;
+		border: 1px solid var(--border-light);
+	}
+
+	.cam-empty-icon {
+		font-size: 3rem;
+		color: var(--text-light);
+		margin-bottom: 1rem;
+	}
+
+	.cam-empty-text {
+		color: var(--text-muted);
+		margin: 0;
+	}
+
+	.cam-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+		gap: 1.5rem;
+	}
+
+	/* =========================================
+     TARJETAS DE CÁMARAS (CARDS)
+  ========================================= */
+	.cam-card {
+		height: 100%;
+		border-radius: 12px;
+		transition: all 0.2s ease-in-out;
+	}
+
+	.cam-card-selected {
+		border: 2px solid var(--primary-color);
+		box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);
+	}
+
+	.cam-card-default {
+		border: 1px solid var(--border-light);
+		box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+	}
+
+	/* Sobrescribir el padding interno de la tarjeta de PrimeReact */
+	.cam-card .p-card-body {
+		padding: 1.25rem !important;
+	}
+
+	.cam-card-content {
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+	}
+
+	.cam-card-header {
+		display: flex;
+		justify-content: space-between;
+		align-items: flex-start;
+		gap: 0.5rem;
+	}
+
+	.cam-card-title-wrapper {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		min-width: 0;
+	}
+
+	.cam-icon-wrapper {
+		padding: 0.6rem;
+		border-radius: 8px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.cam-icon-selected {
+		background-color: #eff6ff;
+		color: var(--primary-color);
+	}
+
+	.cam-icon-default {
+		background-color: #f3f4f6;
+		color: var(--text-muted);
+	}
+
+	.cam-icon-wrapper i {
+		font-size: 1.25rem;
+	}
+
+	.cam-title-info {
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+	}
+
+	.cam-title-text {
+		font-size: 1.1rem;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		color: var(--text-main);
+	}
+
+	.cam-tag {
+		margin-top: 0.25rem;
+		width: fit-content;
+		font-size: 0.7rem;
+	}
+
+	.cam-info-section {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+		color: #4b5563;
+		font-size: 0.9rem;
+		margin-top: 0.5rem;
+	}
+
+	.cam-info-item {
+		display: flex;
+		align-items: center;
+	}
+
+	.cam-info-icon {
+		margin-right: 0.5rem;
+		color: var(--text-light);
+	}
+
+	.cam-card-actions {
+		display: flex;
+		justify-content: flex-end;
+		border-top: 1px solid #f3f4f6;
+		padding-top: 1rem;
+		margin-top: 0.5rem;
+	}
+
+	/* =========================================
+     MODAL DE VIDEOVIGILANCIA
+  ========================================= */
+	.surv-modal-header {
+		background-color: #111827 !important;
+		color: white !important;
+	}
+
+	.surv-modal-content {
+		background-color: #1f2937 !important;
+		padding: 1.5rem !important;
+	}
+
+	.surv-modal-empty {
+		display: flex;
+		justify-content: center;
+		align-items: center;
+		height: 100%;
+		color: white;
+	}
+
+	.surv-modal-grid {
+		display: grid;
+		gap: 1.5rem;
+		align-content: start;
+		margin: 0 auto;
+	}
+
+	.surv-grid-single {
+		grid-template-columns: 1fr;
+		max-width: 1200px;
+	}
+
+	.surv-grid-multi {
+		grid-template-columns: repeat(auto-fit, minmax(450px, 1fr));
+		max-width: 100%;
+	}
+
+	/* =========================================
+		MODAL DE FORMULARIO (NUEVA/EDITAR CÁMARA)
+	========================================= */
+	.cam-dialog {
+		width: 100%;
+		max-width: 32rem;
+	}
+
+	.cam-dialog-footer {
+		display: flex;
+		justify-content: flex-end;
+		gap: 0.75rem;
+		padding-top: 1rem;
+		border-top: 1px solid var(--border-light);
+	}
+
+	.cam-dialog-content {
+		display: flex;
+		flex-direction: column;
+		gap: 1.25rem;
+		margin-top: 1rem;
+	}
+
+	.cam-dialog-field {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+	}
+
+	.cam-dialog-label {
+		font-size: 0.875rem;
+		font-weight: 600;
+		color: var(--text-main);
+	}
+
+	.cam-w-full {
+		width: 100%;
+	}
+
+}

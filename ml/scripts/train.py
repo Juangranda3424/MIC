@@ -7,13 +7,13 @@ if __name__ == "__main__":
     # 2. Iniciar el entrenamiento
     results = model.train(
         data="../datasets/data.yaml",
-        epochs=50,
+        epochs=10,
         imgsz=640,
-        batch=16,
+        batch=32,
+        workers=8,
         project="ml/experiments",
-        name="exp_001_yolo26n",
-        device="cpu",           # Número entero para GPU en PyTorch (o "cpu" si no hay GPU)
+        name="exp_yolo26n",
+        device=0,           # Número entero para GPU en PyTorch (o "cpu" si no hay GPU)
         patience=10,        # Detención temprana si no mejora
-        save=True,          # Guardar pesos (best.pt y last.pt)
-        plots=True          # Generar gráficas de métricas (mAP50, loss)
+        save=True          # Guardar pesos (best.pt y last.pt)    
     )
