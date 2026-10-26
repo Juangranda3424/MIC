@@ -1,28 +1,15 @@
 import asyncio
 import threading
-import os
 import cv2
-import torch
 from fastapi import WebSocket, WebSocketDisconnect
 from sqlalchemy.ext.asyncio import AsyncSession
-from ultralytics import YOLO
 from repositories import camera_repository
-
-# Verefico la GPU
-print("--- ESTADO DE LA GPU ---")
-print(f"¿CUDA disponible?: {torch.cuda.is_available()}")
-if torch.cuda.is_available():
-    print(f"Dispositivo: {torch.cuda.get_device_name(0)}")
-print("------------------------")
-
-# 2. Cargar el modelo globalmente y forzar el uso de GPU
-# Cambia "yolov8n.pt" por tu modelo de armas (ej. "best.pt")
-model = YOLO("yolov8n.pt")
-model.to("cuda")
+from services import detection_service
 
 class LatestFrameReaderWithAI:
-    """Lee la cámara en un hilo, aplica YOLO en GPU y guarda el último frame."""
-    def __init__(self, url: str):
+    """Lee la cámara en un hilo, aplica armas + pose y guarda el último frame."""
+    def __init__(self, url: str, detector: detection_service.WeaponPoseDetector):
+        self.detector = detector
         self.cap = cv2.VideoCapture(url)
         self.frame = None
         self.lock = threading.Lock()
@@ -43,11 +30,8 @@ class LatestFrameReaderWithAI:
             # Redimensionar para acelerar el procesamiento de red e inferencia
             frame_resized = cv2.resize(frame, (640, 360))
 
-            # Inferencia con YOLO en GPU (CUDA)
-            results = model(frame_resized, conf=0.5, verbose=False)
-            
-            # Dibujar cajas delimitadoras (bbox)
-            annotated_frame = results[0].plot()
+            # Detección de armas + pose; dibuja cajas por nivel de riesgo
+            annotated_frame, _ = self.detector.analyze(frame_resized)
 
             # Guardar el frame procesado descartando los viejos
             with self.lock:
@@ -79,7 +63,15 @@ async def stream_camera(websocket: WebSocket, camera_id: int, db: AsyncSession):
         await websocket.close()
         return
 
-    reader = LatestFrameReaderWithAI(camera.stream_url)
+    # Cada stream carga sus propios modelos (YOLO no es seguro entre hilos)
+    try:
+        detector = await asyncio.to_thread(detection_service.create_detector)
+    except FileNotFoundError as e:
+        await websocket.send_json({"error": str(e)})
+        await websocket.close()
+        return
+
+    reader = LatestFrameReaderWithAI(camera.stream_url, detector)
     if not reader.running:
         await websocket.send_json({"error": "No se pudo conectar a la cámara"})
         await websocket.close()
