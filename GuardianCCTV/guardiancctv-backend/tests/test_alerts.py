@@ -209,6 +209,28 @@ class ReaderAlertsTest(unittest.TestCase):
         self.assertEqual(run_reader(FakeDetector(Risk.MEDIUM), trigger), [])
 
 
+class StreamCameraAlertsTest(unittest.IsolatedAsyncioTestCase):
+    async def test_alert_raised_on_the_last_frames_is_not_lost(self):
+        trigger = AlertTrigger(min_consecutive=3, cooldown_seconds=60)
+        websocket = mock.AsyncMock()
+        db = object()
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Path(tmp) / "cam.mp4"
+            write_video(video, 3)
+            camera = SimpleNamespace(id=7, camera_name="Entrada", location="Piso 1", stream_url=str(video))
+            with mock.patch.object(websocket_service.camera_repository, "get_camera_by_id",
+                                   mock.AsyncMock(return_value=camera), create=True), \
+                 mock.patch.object(websocket_service.detection_service, "create_detector",
+                                   return_value=FakeDetector()), \
+                 mock.patch.object(websocket_service.alert_trigger, "get_trigger", return_value=trigger), \
+                 mock.patch.object(websocket_service.alert_service, "raise_alert",
+                                   mock.AsyncMock()) as raise_alert_mock:
+                await websocket_service.stream_camera(websocket, 7, db)
+
+        raise_alert_mock.assert_awaited_once()
+        self.assertEqual(raise_alert_mock.await_args.args[:2], (db, camera))
+
+
 class AlertsSocketTest(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_token_closes_the_socket_with_policy_violation(self):
         from controllers import alert_controller

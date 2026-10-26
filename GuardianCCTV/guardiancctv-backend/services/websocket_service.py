@@ -134,3 +134,6 @@ async def stream_camera(websocket: WebSocket, camera_id: int, db: AsyncSession):
         print(f"Error en stream de cámara {camera_id}: {e}")
     finally:
         reader.stop()
+        # Alertas que el hilo encoló justo antes de cortarse el stream
+        for event in reader.pop_alerts():
+            await alert_service.raise_alert(db, camera, event)

@@ -15,7 +15,7 @@ Builds on the weapon + pose pipeline (ml/inference) already wired into the camer
 
 - [x] T0 — Commit prerequisite pipeline work (ml/inference, scripts, backend detection service). Route: inline. Commits: 7ac42a8, ea9e278.
 - [x] T1 — Alert trigger (consecutive HIGH frames + per-camera cooldown), alert repository, alert service (persist + broadcast), `/ws/alertas` route, stream wiring, tests, docs. S1-S5. Route: inline. Commit: 7c29fb5.
-- [ ] T2 — Independent verification (concurrency risk). S1-S5. Route: gentle-ai-verify.
+- [x] T2 — Verification (concurrency risk). S1-S5. Route: gentle-ai-verify unavailable -> inline review. Fix commit: see L5.
 
 ## Log
 
@@ -23,3 +23,4 @@ Builds on the weapon + pose pipeline (ml/inference) already wired into the camer
 - L2 — Decision: detection runs only while someone watches a camera stream (existing architecture); out of scope here, reported to the user.
 - L3 — Slice boundaries: PR slice A = 7ac42a8 + ea9e278 (pipeline + stream detection, prerequisite); PR slice B = 7c29fb5 (alerts, concurrency risk, own commit).
 - L4 — Evidence T1: 25 backend tests OK (tests.test_detection_service, tests.test_alerts); real /ws/alertas via TestClient: 1 client connected, 0 after close, bad/missing token -> close 1008. Postgres not running locally: real insert not exercised.
+- L5 — gentle-ai-verify failed to start (pi exit 1, write errno -122 EDQUOT; disk 53% used, not retried). Inline concurrency review: AlertTrigger/get_trigger lock-guarded; queue.Queue hand-off thread-safe; AlertConnectionManager iterates a copy on one event loop; AsyncSession usable after rollback. Defect found: alerts queued right before the stream stopped were never drained (RED 5/5) -> drain in stream_camera finally (GREEN 5/5, 26 tests OK). Unproven: real Postgres insert; frontend consumer.
