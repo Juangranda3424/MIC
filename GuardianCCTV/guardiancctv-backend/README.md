@@ -10,10 +10,26 @@ Cada stream de cámara pasa por `services/detection_service.py`: detecta armas y
 - `DETECTION_DEVICE=auto` usa la GPU si hay CUDA y si no, la CPU.
 - Si falta un modelo, el WebSocket responde `{"error": "weapon model not found: ..."}` y se cierra.
 
-Tests del servicio:
+## Alertas
+
+Cuando un stream ve riesgo alto en `ALERT_MIN_FRAMES` frames analizados seguidos (3 por defecto), el backend guarda una alerta en la tabla `alerts` (`critical_level="High"`) y la envía a todos los clientes conectados a `ws://localhost:8000/ws/alertas?token=<access token>`. Después espera `ALERT_COOLDOWN_SECONDS` (10 por defecto) antes de registrar otra alerta de la misma cámara.
+
+Mensaje que recibe el frontend:
+
+```json
+{"id": 42, "camera_id": 7, "camera_name": "Entrada", "location": "Piso 1",
+ "timestamp": "2026-10-26T12:00:00+00:00", "critical_level": "High",
+ "alert_status": "pending", "weapon": "arma_de_fuego", "confidence": 0.78}
+```
+
+Si la base de datos falla, la alerta se envía igual con `"id": null`. Un token inválido o ausente cierra el socket con el código `1008`.
+
+Limitación: la detección corre solo mientras alguien mira la cámara por `/ws/camera/{id}`.
+
+Tests (correr los archivos por nombre: `tests/test.py` abre una cámara real al importarse):
 
 ```bash
-venv/bin/python -m unittest tests.test_detection_service -v
+venv/bin/python -m unittest tests.test_detection_service tests.test_alerts -v
 ```
 
 # Para ejecutar el servidor de desarrollo, usa el siguiente comando:
