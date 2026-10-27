@@ -76,3 +76,22 @@ async def raise_alert(db: AsyncSession, camera, event: AlertEvent,
         await db.rollback()
 
     await connections.broadcast(build_payload(alert, camera, event))
+
+
+def alert_to_dict(alert, camera_name: str, location: str | None) -> dict:
+    """Alerta guardada en el formato que usa el historial del frontend."""
+    return {
+        "id": alert.id,
+        "camera_id": alert.camera_id,
+        "camera_name": camera_name,
+        "location": location,
+        "timestamp": alert.timestamp.isoformat() if alert.timestamp else None,
+        "critical_level": alert.critical_level,
+        "alert_status": alert.alert_status,
+    }
+
+
+async def list_alerts(db: AsyncSession, limit: int) -> list[dict]:
+    """Últimas ``limit`` alertas, de la más nueva a la más vieja."""
+    rows = await alert_repository.get_recent_alerts(db, limit)
+    return [alert_to_dict(alert, camera_name, location) for alert, camera_name, location in rows]

@@ -22,6 +22,8 @@ Mensaje que recibe el frontend:
  "alert_status": "pending", "weapon": "arma_de_fuego", "confidence": 0.78}
 ```
 
+Historial: `GET /api/alerts?limit=100` (cookie `access_token`, `limit` entre 1 y 500) devuelve las alertas guardadas de la más nueva a la más vieja, con `id`, `camera_id`, `camera_name`, `location`, `timestamp`, `critical_level` y `alert_status`. Token inválido → `401`.
+
 Si la base de datos falla, la alerta se envía igual con `"id": null`. Un token inválido o ausente cierra el socket con el código `1008`.
 
 Limitación: la detección corre solo mientras alguien mira la cámara por `/ws/camera/{id}`.
@@ -29,7 +31,7 @@ Limitación: la detección corre solo mientras alguien mira la cámara por `/ws/
 Tests (correr los archivos por nombre: `tests/test.py` abre una cámara real al importarse):
 
 ```bash
-venv/bin/python -m unittest tests.test_detection_service tests.test_alerts -v
+venv/bin/python -m unittest tests.test_detection_service tests.test_alerts tests.test_alerts_history -v
 ```
 
 # Para ejecutar el servidor de desarrollo, usa el siguiente comando:

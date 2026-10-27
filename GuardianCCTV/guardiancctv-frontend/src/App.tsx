@@ -5,6 +5,7 @@ import { FormLogin } from "./features/auth/components/FormLogin";
 import { MainLayout } from "./components/layout/MainLayout"; // Importamos el Layout
 import { CamerasLayout } from "./components/layout/CamerasLayout"; // Importamos el Layout de Cámaras
 import { SecurityAccess } from "./components/layout/SecurityAccess"; // Importamos el componente SecurityAccess
+import { AlertsLayout } from "./components/layout/AlertsLayout"; // Importamos el historial de alertas
 
 function App() {
   return (
@@ -24,6 +25,7 @@ function App() {
             {/* Si tienes más pantallas, agrégalas aquí adentro */}
             {/* <Route path="/settings" element={<Settings />} /> */}
             <Route path="/security-access" element={<SecurityAccess />} /> {/* Ruta para la gestión de seguridad y accesos */}
+            <Route path="/alerts" element={<AlertsLayout />} /> {/* Ruta para el historial de alertas */}
           
           </Route>
 

@@ -4,12 +4,31 @@ import { useAuth } from "../../features/auth/context/AuthProvider";
 import { Menubar } from "primereact/menubar";
 import { Button } from "primereact/button";
 import { Avatar } from "primereact/avatar";
+import { Toast } from "primereact/toast";
+import { useToastMsg } from "../../utils/useToastMsg";
+import { AlertsProvider } from "../../features/alerts/context/AlertsProvider";
+import type { LiveAlert } from "../../features/alerts/types";
+
+const LIVE_ALERT_LIFE_MS = 10000;
 
 export const MainLayout = () => {
     const navigate = useNavigate();
 
     const { auth } = useAuth();
     const { logout } = useLogout();
+    const { toast, showError } = useToastMsg();
+
+    // Aviso en vivo cada vez que llega una alerta por el WebSocket
+    const handleLiveAlert = (alert: LiveAlert) => {
+        const time = new Date(alert.timestamp).toLocaleTimeString();
+        const confidence = Math.round(alert.confidence * 100);
+        const weapon = alert.weapon.replace(/_/g, " ");
+        showError(
+            "Alerta: arma detectada",
+            `${alert.camera_name} (${alert.location}) · ${weapon} · ${confidence}% · ${time}`,
+            LIVE_ALERT_LIFE_MS
+        );
+    };
 
     // 1. Lo extraemos como una variable normal. 
     // Si aún no ha cargado, será undefined, pero React actualizará esto automáticamente cuando llegue.
@@ -73,6 +92,8 @@ export const MainLayout = () => {
 
     return (
         <div className="flex flex-col p-05">
+            <Toast ref={toast} position="top-right" />
+
             {/* Barra de Navegación superior */}
             <div>
                 {header}
@@ -84,7 +105,9 @@ export const MainLayout = () => {
 
             {/* Contenedor principal donde se renderizan las páginas */}
             <div className="flex-1 w-full max-w-7xl mx-auto p-4 md:p-6">
-                <Outlet />
+                <AlertsProvider onAlert={handleLiveAlert}>
+                    <Outlet />
+                </AlertsProvider>
             </div>
         </div>
     );
