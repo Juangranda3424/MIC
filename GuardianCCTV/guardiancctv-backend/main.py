@@ -42,6 +42,7 @@ app.include_router(routers.user_routes.router)
 app.include_router(routers.auth_routes.router)
 app.include_router(routers.camera_routes.router)
 app.include_router(routers.websocket_routes.router)
+app.include_router(routers.alert_routes.router)
 
 # Evento que se ejecuta al iniciar la aplicación
 if __name__ == "__main__":
