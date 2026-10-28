@@ -1,12 +1,7 @@
 import { Dialog } from "primereact/dialog";
-import { useAuth } from "../../../auth/context/AuthProvider";
 import { CameraStreamCard } from "../card/CameraStreamCard";
 
 export const SurveillanceModal = ({ visible, onHide, cameras }: any) => {
-    const { auth } = useAuth();
-    const token = auth?.accessToken || null;
-
-
         // Header
     const header = (
         <div className="flex items-center">
@@ -34,7 +29,7 @@ export const SurveillanceModal = ({ visible, onHide, cameras }: any) => {
             ) : (
                 <div className={`surv-modal-grid ${activeCameras.length === 1 ? 'surv-grid-single' : 'surv-grid-multi'}`}>
                     {activeCameras.map((camera: any) => (
-                        <CameraStreamCard key={camera.id} camera={camera} token={token} />
+                        <CameraStreamCard key={camera.id} camera={camera} />
                     ))}
                 </div>
             )}
