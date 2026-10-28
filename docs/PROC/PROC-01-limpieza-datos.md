@@ -63,7 +63,7 @@ Todos los datasets se unifican en las mismas cuatro categorías, que corresponde
 |---|---|---|
 | `arma_de_fuego` | Cualquier arma de fuego: pistola, revólver, fusil, escopeta, subfusil | Clase 0, con caja delimitadora |
 | `cuchillo` | Cuchillos y armas blancas | Clase 1, con caja delimitadora |
-| `objeto_no_peligroso` | Objetos que pueden confundirse con un arma: celular, billetera, palo selfi, detector de metales (Bhatti et al., 2021) | Clase 2, con caja delimitadora |
+| `objeto_no_peligroso` | Objetos que pueden confundirse con un arma (lista cerrada en "Definición de clases y etiquetado") | Clase 2, con caja delimitadora |
 | `sin_objeto` | Persona o escena sin ningún objeto de interés | Sin clase: imagen sin etiquetas (negativo) |
 
 `sin_objeto` no es una clase del detector, porque no hay ningún objeto que encerrar en una caja. Estas imágenes se incluyen con un archivo de etiquetas vacío y enseñan al modelo a no generar detecciones cuando no hay un arma.
@@ -79,6 +79,36 @@ Todos los datasets se unifican en las mismas cuatro categorías, que corresponde
 | Mock Attack | `Short_rifle` | `arma_de_fuego` |
 | Mock Attack | `Knife` | `cuchillo` |
 | Mock Attack | Imagen sin objetos | `sin_objeto` |
+
+## Definición de clases y etiquetado
+
+Se definieron tres clases: arma de fuego, cuchillo y objeto no peligroso. La clase arma de fuego agrupa pistolas, revólveres, rifles y escopetas; el subtipo original se conservó como metadato para evaluar el desempeño por tipo de arma. La clase objeto no peligroso no comprende cualquier objeto distinto de un arma, sino una lista cerrada de objetos que, por su forma o por la manera en que se sostienen, pueden confundirse con un arma (ver tabla siguiente). Este criterio sigue el enfoque de objetos de confusión de Bhatti et al. (2021) y el de objetos pequeños que se manipulan de forma similar de Pérez-Hernández et al. (2020). Los objetos que no pertenecen a ninguna de las tres clases no se etiquetaron, por lo que el modelo los trata como fondo.
+
+| Objeto | Se confunde con | Preanotación (YOLO COCO / YOLOE; SAM 3 si YOLOE no alcanza el umbral) | Instancias |
+|---|---|---|---|
+| Celular | Arma corta | YOLO (COCO) | |
+| Billetera | Arma corta | YOLOE | |
+| Llaves | Arma corta | YOLOE | |
+| Botella | Arma corta | YOLO (COCO) | |
+| Control remoto | Arma corta | YOLO (COCO) | |
+| Linterna | Arma corta | YOLOE | |
+| Tarjeta | Arma corta | YOLOE | |
+| Secador | Arma corta | YOLO (COCO) | |
+| Taladro | Arma corta | YOLOE | |
+| Paraguas | Arma larga | YOLO (COCO) | |
+| Escoba | Arma larga | YOLOE | |
+| Bastón | Arma larga | YOLOE | |
+| Trípode | Arma larga | YOLOE | |
+
+De acuerdo con Ultralytics (s. f.-a), "todas las instancias de todas las clases en todas las imágenes deben estar etiquetadas", por lo que cada imagen se anotó de forma completa: se etiquetó toda instancia de un objeto de la lista presente en la imagen, esté o no en manos de una persona. Además, se incorporó un ___ % de imágenes de fondo, dentro del rango de 0 a 10 % recomendado por la misma guía. Estas imágenes son escenas reales sin ninguna instancia de las tres clases, se incluyen sin etiquetas y su función es reducir los falsos positivos.
+
+> **Pendiente:** completar el porcentaje de imágenes de fondo cuando el dataset esté completo. Verificar que quede dentro del rango de 0 a 10 %; con el split actual, `sin_objeto` representa cerca del 32 % de los videos de entrenamiento.
+
+Para reducir el trabajo manual, las instancias de objeto no peligroso se preanotaron de forma automática. Los objetos presentes en COCO se detectaron con un modelo YOLO preentrenado en ese conjunto y se reasignaron a la clase objeto no peligroso. Los objetos ausentes de COCO se detectaron con YOLOE, un modelo de vocabulario abierto guiado por texto (Wang et al., 2025), usando como indicación el nombre de cada objeto de la lista. Para cada objeto se revisó manualmente una muestra de ___ imágenes; cuando YOLOE detectó menos del ___ % de las instancias presentes, ese objeto se preanotó con SAM 3 (Carion et al., 2025), con la misma indicación de texto, y sus máscaras se convirtieron en cajas delimitadoras. Todas las preanotaciones se revisaron manualmente antes del entrenamiento. Las instancias de arma de fuego y cuchillo provienen de los conjuntos públicos ya anotados y de las grabaciones propias, anotadas y revisadas manualmente.
+
+Con las etiquetas unificadas, el modelo se entrenó mediante ajuste fino a partir de pesos de YOLO26 preentrenados en COCO (Ultralytics, s. f.-b). Para medir el aporte de la clase objeto no peligroso, se entrenó además un modelo de comparación con las mismas imágenes, en el que esos objetos se dejaron sin etiquetar, y ambos se evaluaron con el mismo conjunto de prueba.
+
+> **Pendiente:** esta sección está redactada en pasado para la versión final. Antes de entregar, confirmar que cada paso descrito se realizó: preanotación con YOLOE y SAM 3, revisión manual, entrenamiento del modelo principal y del modelo de comparación sin la clase objeto no peligroso. Si un paso no se realizó, eliminar o corregir la frase. Completar también la muestra (___ imágenes) y el umbral (___ %) para usar SAM 3.
 
 ## Nomenclatura de videos
 
@@ -145,7 +175,7 @@ Un video se acepta cuando cumple todos los criterios. Si incumple uno, se excluy
 Casos que no excluyen el video:
 
 - Un video de `arma_de_fuego`, `cuchillo` u `objeto_no_peligroso` sin `label.json` no se excluye: se marca como `pending_label` y no entra al entrenamiento hasta tener sus anotaciones.
-- Un video `sin_objeto` no necesita anotaciones, porque es la clase negativa.
+- Un video `sin_objeto` no necesita anotaciones de armas, porque es la clase negativa. Si en sus fotogramas aparece un objeto de la lista de objetos no peligrosos, ese objeto se etiqueta como `objeto_no_peligroso` (ver "Definición de clases y etiquetado").
 - El desbalance entre personas o lugares no excluye videos; se corrige en la partición y el balanceo, no en esta etapa.
 
 La etapa `s00_register` aplica estos criterios automáticamente en cada ejecución, incluidas las que registren videos nuevos, y escribe el resultado en las columnas `status` y `exclusion_reason` del manifest.
