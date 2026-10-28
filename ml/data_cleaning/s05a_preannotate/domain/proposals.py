@@ -1,0 +1,75 @@
+"""Domain: one detector output → one ``objeto_no_peligroso`` proposal (remap, filter, clip)."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from ...common.categories import OBJETO_NO_PELIGROSO
+from ...common.onp_objects import object_for_query
+from .errors import PreannotateError
+
+MIN_AREA = 1.0  # px², after clipping (same rule as s05_import_labels)
+
+
+@dataclass(frozen=True)
+class Detection:
+    """A raw detection: the detector's class name / prompt, its score and an xyxy pixel box."""
+
+    query: str
+    confidence: float
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+
+
+@dataclass(frozen=True)
+class Proposal:
+    """A box proposed for human review: ONP class, object subtype, top-left pixel box."""
+
+    object_key: str
+    class_name: str
+    detector: str
+    query: str
+    confidence: float
+    x: float
+    y: float
+    width: float
+    height: float
+
+
+def to_proposal(detector: str, detection: Detection, img_width: int, img_height: int,
+                min_confidence: float) -> Proposal | None:
+    """Turn one detection into a proposal, or None when it is dropped.
+
+    The query is remapped to its object (``common/onp_objects.py``) and the
+    class is always ``objeto_no_peligroso``. A detection below
+    ``min_confidence`` is dropped (equal is kept); the box is clipped to the
+    frame and dropped when its area is below 1 px² after clipping.
+
+    Raises:
+        PreannotateError: A non-finite score or coordinate, or a query that is
+            not one of ``detector``'s objects.
+    """
+    values = (detection.confidence, detection.x1, detection.y1, detection.x2, detection.y2)
+    if not all(math.isfinite(value) for value in values):
+        raise PreannotateError(f"{detector} returned a non-finite detection: {detection}")
+    try:
+        obj = object_for_query(detector, detection.query)
+    except ValueError as exc:
+        raise PreannotateError(str(exc)) from None
+    if detection.confidence < min_confidence:
+        return None
+    x1, x2 = _clip(detection.x1, img_width), _clip(detection.x2, img_width)
+    y1, y2 = _clip(detection.y1, img_height), _clip(detection.y2, img_height)
+    width, height = x2 - x1, y2 - y1
+    if width <= 0 or height <= 0 or width * height < MIN_AREA:
+        return None
+    return Proposal(obj.key, OBJETO_NO_PELIGROSO, detector, detection.query,
+                    detection.confidence, x1, y1, width, height)
+
+
+def _clip(value: float, limit: int) -> float:
+    """Clamp ``value`` to ``0..limit``."""
+    return min(max(value, 0.0), float(limit))
