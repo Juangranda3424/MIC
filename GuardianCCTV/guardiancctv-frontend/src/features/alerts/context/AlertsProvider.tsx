@@ -19,7 +19,8 @@ export const AlertsProvider = ({ children, onAlert }: AlertsProviderProps) => {
         listenersRef.current.forEach((listener) => listener(alert));
     }, [onAlert]);
 
-    useAlertsSocket(auth?.accessToken, handleAlert);
+    // Booleano y no el token: un refresh no debe cerrar y reabrir el socket
+    useAlertsSocket(Boolean(auth?.accessToken), handleAlert);
 
     const value = useMemo(() => ({
         subscribe: (listener: LiveAlertListener) => {

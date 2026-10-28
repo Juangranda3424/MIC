@@ -2,28 +2,35 @@ import { axiosPublic } from "../services/axios";
 import { useAuth } from "../features/auth/context/AuthProvider";
 import { jwtDecode } from "jwt-decode";
 
+// Shared across the whole app: concurrent callers wait for the same request,
+// because the backend rotates the refresh token on every use.
+let pendingRefresh: Promise<string> | null = null;
+
 export const useRefreshToken = () => {
-    const { setAuth } = useAuth();
+  const { setAuth } = useAuth();
 
-    const refresh = async () => {
-        const response = await axiosPublic.get("/api/auth/refresh-token", {
-            withCredentials: true 
-        });
+  const requestNewToken = async () => {
+    const response = await axiosPublic.get("/api/auth/refresh-token", {
+      withCredentials: true,
+    });
 
-        const newAccessToken = response.data.access_token;
-        
-        const decodedUser = jwtDecode(newAccessToken);
+    const newAccessToken = response.data.access_token;
+    setAuth((prev) => ({
+      ...prev,
+      accessToken: newAccessToken,
+      user: jwtDecode(newAccessToken),
+    }));
+    return newAccessToken as string;
+  };
 
-        setAuth(prev => {
-            return { 
-                ...prev, 
-                accessToken: newAccessToken,
-                user: decodedUser
-            };
-        });
+  const refresh = () => {
+    if (!pendingRefresh) {
+      pendingRefresh = requestNewToken().finally(() => {
+        pendingRefresh = null;
+      });
+    }
+    return pendingRefresh;
+  };
 
-        return newAccessToken;
-    };
-
-    return refresh;
+  return refresh;
 };
