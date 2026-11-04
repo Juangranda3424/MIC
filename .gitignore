@@ -23,6 +23,8 @@ htmlcov/
 !/ml/experiments/.gitkeep
 *.pt
 *.pth
+# Ultralytics YOLOE text encoder, downloaded on first use
+mobileclip*.ts
 *.onnx
 *.torchscript
 *.engine
