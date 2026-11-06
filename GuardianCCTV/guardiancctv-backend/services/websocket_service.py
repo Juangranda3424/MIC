@@ -1,7 +1,15 @@
 import asyncio
+import os
 import queue
 import threading
 from datetime import datetime, timezone
+
+# Debe ir ANTES de crear cualquier VideoCapture: RTSP por TCP y sin buffer
+os.environ.setdefault(
+    "OPENCV_FFMPEG_CAPTURE_OPTIONS",
+    "rtsp_transport;tcp|fflags;nobuffer|flags;low_delay",
+)
+
 import cv2
 from fastapi import WebSocket, WebSocketDisconnect
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,42 +18,78 @@ from services import alert_service, alert_trigger, detection_service
 from services.alert_service import AlertEvent
 from ml.inference.weapon_pose import Risk
 
+JPEG_PARAMS = [cv2.IMWRITE_JPEG_QUALITY, 60]
+
+
 class LatestFrameReaderWithAI:
-    """Lee la cámara en un hilo, aplica armas + pose y guarda el último frame."""
-    def __init__(self, url: str, detector: detection_service.WeaponPoseDetector,
-                 camera_id: int, trigger: alert_trigger.AlertTrigger):
+    """Hilo 1: lee la cámara sin parar y solo guarda el último frame.
+    Hilo 2: toma ese frame, corre la IA, comprime a JPEG y avisa al bucle async."""
+
+    def __init__(self, url, detector, camera_id, trigger, loop):
         self.detector = detector
         self.camera_id = camera_id
         self.trigger = trigger
-        # Alertas generadas en este hilo; el bucle asíncrono las guarda y las envía
+        self.loop = loop
         self.alerts = queue.Queue()
-        self.cap = cv2.VideoCapture(url)
-        self.frame = None
-        self.lock = threading.Lock()
+
+        self.cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG)
+        self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         self.running = self.cap.isOpened()
-        self.thread = threading.Thread(target=self._reader, daemon=True)
+
+        self._raw = None
+        self._raw_lock = threading.Lock()
+        self._raw_ready = threading.Event()
+
+        self._jpeg = None
+        self._jpeg_lock = threading.Lock()
+        self.new_frame = asyncio.Event()  # se activa desde el hilo de IA
+
+        self._grab_thread = threading.Thread(target=self._grab_loop, daemon=True)
+        self._infer_thread = threading.Thread(target=self._infer_loop, daemon=True)
 
     def start(self):
-        self.thread.start()
+        self._grab_thread.start()
+        self._infer_thread.start()
         return self
 
-    def _reader(self):
+    def _wake_async(self):
+        try:
+            self.loop.call_soon_threadsafe(self.new_frame.set)
+        except RuntimeError:
+            pass  # el loop ya se cerró
+
+    def _grab_loop(self):
+        """Solo lee y redimensiona. Nunca espera a la IA, así no se acumula buffer."""
         while self.running:
             ok, frame = self.cap.read()
             if not ok:
                 self.running = False
                 break
+            frame = cv2.resize(frame, (640, 360))
+            with self._raw_lock:
+                self._raw = frame  # sobrescribe: el frame viejo se descarta
+            self._raw_ready.set()
+        self._raw_ready.set()  # despierta al hilo de IA para que termine
+        self._wake_async()
 
-            # Redimensionar para acelerar el procesamiento de red e inferencia
-            frame_resized = cv2.resize(frame, (640, 360))
+    def _infer_loop(self):
+        while self.running:
+            if not self._raw_ready.wait(timeout=0.5):
+                continue
+            with self._raw_lock:
+                frame, self._raw = self._raw, None
+                self._raw_ready.clear()
+            if frame is None:
+                continue
 
-            # Detección de armas + pose; dibuja cajas por nivel de riesgo
-            annotated_frame, assessments = self.detector.analyze(frame_resized)
+            annotated, assessments = self.detector.analyze(frame)
             self._check_alert(assessments)
 
-            # Guardar el frame procesado descartando los viejos
-            with self.lock:
-                self.frame = annotated_frame
+            ok, buf = cv2.imencode(".jpg", annotated, JPEG_PARAMS)
+            if ok:
+                with self._jpeg_lock:
+                    self._jpeg = buf.tobytes()
+                self._wake_async()
 
     def _check_alert(self, assessments):
         """Encola una alerta si el riesgo alto se sostuvo lo suficiente."""
@@ -70,21 +114,19 @@ class LatestFrameReaderWithAI:
             except queue.Empty:
                 return events
 
-    def get_frame(self):
-        with self.lock:
-            frame, self.frame = self.frame, None
-        return frame
+    def get_jpeg(self):
+        with self._jpeg_lock:
+            data, self._jpeg = self._jpeg, None
+        return data
 
     def stop(self):
         self.running = False
-        if self.thread.is_alive():
-            self.thread.join(timeout=2)
+        self._raw_ready.set()
+        for t in (self._grab_thread, self._infer_thread):
+            if t.is_alive():
+                t.join(timeout=2)
         self.cap.release()
 
-def _encode(frame):
-    """Comprime el frame a JPEG en CPU (ejecutado en un hilo paralelo)."""
-    ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 60])
-    return buf.tobytes() if ok else None
 
 async def stream_camera(websocket: WebSocket, camera_id: int, db: AsyncSession):
     """Bucle principal asíncrono para enviar video por WebSocket."""
@@ -99,41 +141,43 @@ async def stream_camera(websocket: WebSocket, camera_id: int, db: AsyncSession):
     # Cada stream carga sus propios modelos (YOLO no es seguro entre hilos)
     try:
         detector = await asyncio.to_thread(detection_service.create_detector)
-    except FileNotFoundError as e:
+    except (FileNotFoundError, RuntimeError) as e:
         await websocket.send_json({"error": str(e)})
         await websocket.close()
         return
 
     trigger = alert_trigger.get_trigger(camera_id)
-    reader = LatestFrameReaderWithAI(camera.stream_url, detector, camera_id, trigger)
+    loop = asyncio.get_running_loop()
+    reader = LatestFrameReaderWithAI(camera.stream_url, detector, camera_id, trigger, loop)
     if not reader.running:
         await websocket.send_json({"error": "No se pudo conectar a la cámara"})
         await websocket.close()
         return
-    
+
     reader.start()
 
     try:
         while reader.running:
-            for event in reader.pop_alerts():
-                await alert_service.raise_alert(db, camera, event)
-
-            frame = reader.get_frame()
-            if frame is None:
-                await asyncio.sleep(0.01)  # Espera activa de 10ms
+            try:
+                await asyncio.wait_for(reader.new_frame.wait(), timeout=1.0)
+            except asyncio.TimeoutError:
                 continue
+            reader.new_frame.clear()
 
-            # Offload de la compresión JPEG a un hilo para no bloquear FastAPI
-            data = await asyncio.to_thread(_encode, frame)
+            data = reader.get_jpeg()
             if data:
                 await websocket.send_bytes(data)
+
+            # Las alertas (BD) van después de enviar el frame para no retrasar el video
+            for event in reader.pop_alerts():
+                await alert_service.raise_alert(db, camera, event)
 
     except WebSocketDisconnect:
         print(f"Cliente desconectado del stream de la cámara {camera_id}")
     except Exception as e:
         print(f"Error en stream de cámara {camera_id}: {e}")
     finally:
-        reader.stop()
+        await asyncio.to_thread(reader.stop)
         # Alertas que el hilo encoló justo antes de cortarse el stream
         for event in reader.pop_alerts():
             await alert_service.raise_alert(db, camera, event)
