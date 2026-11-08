@@ -56,6 +56,7 @@ ml/data_cleaning/
 ├── s01_extract/         stage 1: frames, technical flags, threshold calibration
 ├── s02_redundancy/      stage 2: near-duplicate groups per video, over-pruning review
 ├── s05a_preannotate/    stage 5a: objeto_no_peligroso box proposals (YOLO COCO + YOLOE) for human review
+├── s05r_review/         stage 5r: proposals ↔ CVAT review batches, reviewed boxes and review status
 ├── s05_import_labels/   stage 5 (import half): existing label files → per-frame labels and boxes
 ├── s07_quality/         stage 7: quality metrics, gates and HTML report before training
 ├── s08_materialize/     stage 8: train/val/test (Ultralytics layout) with leakage checks
@@ -86,6 +87,7 @@ License and consent are not tracked per video: they are stated only in the final
 | `s01_extract/` (stage 1) | Sample frames from every split video with ffmpeg, compute technical metrics per frame and write `frames_index.csv`. Flag, don't delete: blurry/dark/saturated frames are kept with flags; only black, frozen or corrupt frames are marked discarded. `s01_extract/calibrate` fits the flag thresholds from frames judged by hand. |
 | `s02_redundancy/` (stage 2) | Group near-identical frames within each video (pHash + thumbnail MSE) and mark all but the sharpest as `redundant`, except inside event windows. Report-only by default (`apply: false`); `s02_redundancy.review` measures over-pruning on 30 pairs judged by hand. |
 | `s05a_preannotate/` (stage 5a) | Propose `objeto_no_peligroso` boxes on the kept (and selected) frames with YOLO COCO and YOLOE, one detector per object of `common/onp_objects.py`, and write a versioned proposal set (`proposals.csv`, `frames.csv`, `proposals_coco.json`, `meta.json`) for human review. Not read by any later stage yet and not run by `run/`. |
+| `s05r_review/` (stage 5r) | Exchange the s05a proposals with CVAT for the mandatory human review (S5): `export` splits one proposal version into CVAT review batches (flat images + COCO 1.0 `instances_default.json`, `labels.json`, `batches.csv`), `import` turns the CVAT COCO exports of reviewed batches into `reviewed_boxes.csv` and a per-frame `review_status.csv`. Not read by any later stage yet and not run by `run/`. |
 | `s05_import_labels/` (stage 5, import half) | Read the dataset's own label files (UCLM: COCO `label.json` beside each video) for every kept frame and write a versioned label table: `frames.csv` (label state per frame), `boxes.csv` (boxes in frame pixels, unified class) and `meta.json`. Pseudo-labelling / tracking (stage 5b) needs a trained model and is not built. |
 | `s07_quality/` (stage 7) | Quality report before training: coverage per split / camera / location / subject, class sufficiency vs Ultralytics guidance, background share, box area, tiny boxes and centre heatmaps, lighting spread, optional background complexity, integrity and process status. Writes `metrics.json` + a self-contained `quality_report.html`; stops (exit 1) when a blocking gate in `config/quality_gates.json` fails. |
 | `s08_materialize/` (stage 8) | Build `images/{train,val,test}` and `labels/{train,val,test}` from the split assignment (kept, selected, labelled frames only; YOLO labels with the `common/categories.py` class order; hardlinks by default) plus `materialized_index.csv`, and check leakage: video/location in one split and no identical file across splits (blocking), subject/camera across splits and cross-split pHash near-duplicates (warning), every class in every split (blocking). `--check-only` checks without writing. |
@@ -294,6 +296,51 @@ Runtime: `ultralytics` (with `torch`) is optional and imported only by `adapters
 | `cli.py`, `__main__.py` | Argument parsing and exit codes only. |
 
 Tests mirror the layers under `tests/s05a_preannotate/` and use a fake detector.
+
+### `s05r_review/` (stage 5r, review exchange with CVAT)
+
+PROC-01 requires every pre-annotation to be reviewed by hand before training (S5). This stage moves the s05a proposals into CVAT and the reviewed boxes back. The reviewed boxes are not read by `s05_import_labels` yet (T4), and `run/` does not run this stage. Stdlib only: no `ultralytics` / `torch`.
+
+Run:
+- `python -m ml.data_cleaning.s05r_review export --proposals <s05a version dir> [--frames-dir ml/datasets/interim/frames] [--output-dir ml/datasets/review/cvat] [--version v1] [--overwrite] [--batch-size 500]`
+- `python -m ml.data_cleaning.s05r_review import --batches <export version dir> --cvat-export task_1.zip [--cvat-export task_2.zip ...] [--output-dir ml/datasets/review/onp] [--version v1] [--overwrite]`
+
+`export` rule:
+- Every image of `proposals_coco.json` (frames without proposals included) goes to exactly one batch; `video_id` and `split` come from the version's `frames.csv`.
+- Frames are sorted by `video_id`, then `frame_id`, and whole videos are packed in that order: a video that does not fit in the open batch starts a new one. A video larger than `--batch-size` fills consecutive full batches and its remainder stays open for the next videos. The plan depends only on the set of frames.
+- A frame file missing under `--frames-dir` exits 2 and nothing is written.
+
+`export` outputs in `<output-dir>/<version>/` (one CVAT task per batch):
+- `batch_NNN/images/<frame_id>.jpg`: copies of the frames, flat names.
+- `batch_NNN/annotations/instances_default.json`: plain COCO 1.0 for CVAT's importer: image ids renumbered per batch, `file_name` = `<frame_id>.jpg`, annotations with `bbox`, `area`, `segmentation: []`, `iscrowd: 0` (no `score` / `detector`), categories = the 13 objects of `common/onp_objects.py` in list order (`celular` = 1).
+- `labels.json`: CVAT raw label list (`[{"name": "celular", "attributes": []}, ...]`, list order) to paste in the task constructor.
+- `batches.csv`: `batch_id, frame_id, video_id, split, n_proposals`.
+- `meta.json`: version, `created_at`, `source` (proposal folder, its `meta.json` path and version), frames dir, batch size and counts (frames, videos, proposals per object, frames per split, per batch).
+- `HOW_TO_REVIEW.md`: the CVAT steps (below).
+
+Review in CVAT, per batch: create a task, *Labels* → *Raw* → paste `labels.json`; upload every file of `images/`; *Actions* → *Upload annotations* → COCO 1.0 → `instances_default.json`; review every frame (delete false positives, fix boxes and object type, draw every missed instance of the 13 objects, held or not); mark the job completed; *Actions* → *Export task dataset* → COCO 1.0 (annotations only is enough); run `import`.
+
+`import` rule:
+- Each `--cvat-export` is a CVAT COCO 1.0 export `.zip` (every `annotations/instances_*.json` inside is read, nothing is extracted) or a bare `.json`. Images match frames by file-name stem (`<frame_id>`, any folder); categories match the 13 objects by name, whatever their ids.
+- A frame is reviewed when its batch is imported. Convention: export a CVAT task only after its job is completed.
+- Exit 2, nothing written: an unknown label name, an image not in `batches.csv`, an export covering frames of more than one batch or missing frames of its batch, the same batch passed twice, a bbox that is not four finite numbers or has a non-positive width or height, a bad image size.
+- Boxes are clipped to the image; a box with no area left after clipping is dropped and counted (`dropped_outside_image`).
+
+`import` outputs in `<output-dir>/<version>/`:
+- `reviewed_boxes.csv`: `frame_id, video_id, split, batch_id, class_name, object, x_min, y_min, width, height, img_width, img_height`; `class_name` is `objeto_no_peligroso`, `object` the subtype; pixels, top-left origin, 2 decimals.
+- `review_status.csv`: `frame_id, video_id, split, batch_id, reviewed, n_boxes`, one row per frame of `batches.csv`. Frames of batches not imported have `reviewed=false` and an empty `n_boxes` (not reviewed is not "0 boxes").
+- `meta.json`: version, `created_at`, inputs (batches dir and its `meta.json`, exports), imports (batch → export) and counts (frames, reviewed / pending frames, boxes per object, per imported batch, pending batches, dropped outside the image).
+
+Both subcommands: an existing version is not replaced without `--overwrite`; a version is built in a hidden staging folder beside it and moved into place, so a failed run leaves nothing and `--overwrite` leaves no stale batch. `export` never writes inside `--frames-dir`, `import` never inside `--batches`. Exit codes: 0 ok; 2 invalid inputs, unsafe or existing output version.
+
+| Path | Layer / responsibility |
+|---|---|
+| `domain/` | Pure rules: `batching.py` (`plan_batches`), `boxes.py` (`clip_box`: validation and clipping), `errors.py` (`ReviewError`). No I/O. |
+| `adapters/` | I/O: `cvat_files.py` (COCO documents from a CVAT zip or a JSON file), `output_store.py` (version checks, staged version folders, image copies, CSV / JSON writes). |
+| `application/` | Use cases: `export_batches.py` (checks, batches, CVAT COCO documents, labels, `batches.csv` rows, summary, meta, review steps), `import_reviews.py` (export checks, reviewed boxes, review status, summary, meta). |
+| `cli.py`, `__main__.py` | Subcommands, argument parsing and exit codes only. |
+
+Tests under `tests/s05r_review/` use tiny synthetic frames (Pillow) and simulated CVAT exports.
 
 ### `s05_import_labels/` (stage 5, import half: existing labels)
 
