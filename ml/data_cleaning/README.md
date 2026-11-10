@@ -87,7 +87,7 @@ License and consent are not tracked per video: they are stated only in the final
 | `s01_extract/` (stage 1) | Sample frames from every split video with ffmpeg, compute technical metrics per frame and write `frames_index.csv`. Flag, don't delete: blurry/dark/saturated frames are kept with flags; only black, frozen or corrupt frames are marked discarded. `s01_extract/calibrate` fits the flag thresholds from frames judged by hand. |
 | `s02_redundancy/` (stage 2) | Group near-identical frames within each video (pHash + thumbnail MSE) and mark all but the sharpest as `redundant`, except inside event windows. Report-only by default (`apply: false`); `s02_redundancy.review` measures over-pruning on 30 pairs judged by hand. |
 | `s05a_preannotate/` (stage 5a) | Propose `objeto_no_peligroso` boxes on the kept (and selected) frames with YOLO COCO and YOLOE, one detector per object of `common/onp_objects.py`, and write a versioned proposal set (`proposals.csv`, `frames.csv`, `proposals_coco.json`, `meta.json`) for human review. Not read by any later stage yet and not run by `run/`. |
-| `s05r_review/` (stage 5r) | Exchange the s05a proposals with CVAT for the mandatory human review (S5): `export` splits one proposal version into CVAT review batches (flat images + COCO 1.0 `instances_default.json`, `labels.json`, `batches.csv`), `import` turns the CVAT COCO exports of reviewed batches into `reviewed_boxes.csv` and a per-frame `review_status.csv`. Not read by any later stage yet and not run by `run/`. |
+| `s05r_review/` (stage 5r) | Exchange the s05a proposals with CVAT for the mandatory human review (S5): `export` splits one proposal version into CVAT review batches (flat images + COCO 1.0 `instances_default.json`, `labels.json`, `batches.csv`), `import` turns the CVAT COCO exports of reviewed batches into `reviewed_boxes.csv` and a per-frame `review_status.csv`, read by `s05_import_labels --reviewed-onp`. Not run by `run/` yet. |
 | `s05_import_labels/` (stage 5, import half) | Read the dataset's own label files (UCLM: COCO `label.json` beside each video) for every kept frame and write a versioned label table: `frames.csv` (label state per frame), `boxes.csv` (boxes in frame pixels, unified class) and `meta.json`. Pseudo-labelling / tracking (stage 5b) needs a trained model and is not built. |
 | `s07_quality/` (stage 7) | Quality report before training: coverage per split / camera / location / subject, class sufficiency vs Ultralytics guidance, background share, box area, tiny boxes and centre heatmaps, lighting spread, optional background complexity, integrity and process status. Writes `metrics.json` + a self-contained `quality_report.html`; stops (exit 1) when a blocking gate in `config/quality_gates.json` fails. |
 | `s08_materialize/` (stage 8) | Build `images/{train,val,test}` and `labels/{train,val,test}` from the split assignment (kept, selected, labelled frames only; YOLO labels with the `common/categories.py` class order; hardlinks by default) plus `materialized_index.csv`, and check leakage: video/location in one split and no identical file across splits (blocking), subject/camera across splits and cross-split pHash near-duplicates (warning), every class in every split (blocking). `--check-only` checks without writing. |
@@ -346,28 +346,30 @@ Tests under `tests/s05r_review/` use tiny synthetic frames (Pillow) and simulate
 
 Reuses the labels a dataset already ships, so only frames without them need hand labelling. It is the import half of stage 5; the other half (5b, pseudo-labels with a model and a tracker) needs a trained model and is not built.
 
-Run: `python -m ml.data_cleaning.s05_import_labels --input <raw dataset root> [--profile uclm] [--manifest ml/datasets/interim/manifest.csv] [--index ml/datasets/interim/frames_index.csv] [--output-dir ml/datasets/labels] [--version v1] [--overwrite]`
+Run: `python -m ml.data_cleaning.s05_import_labels --input <raw dataset root> [--profile uclm] [--manifest ml/datasets/interim/manifest.csv] [--index ml/datasets/interim/frames_index.csv] [--reviewed-onp ml/datasets/review/onp/<version>] [--output-dir ml/datasets/labels] [--version v1] [--overwrite]`
 
 Rule, for every frame with status `kept` in `frames_index.csv`:
 - The label file is `<input>/<folder of the manifest rel_path>/<labels.file_name>` (profile `labels` block, `location: beside_video`), read once per video.
 - The frame's label image id is `source_frame + labels.frame_id_offset` (UCLM: 1).
 - Each box's class *name* (never its file-local id) maps through the profile `category_map` and must give `arma_de_fuego`, `cuchillo` or `objeto_no_peligroso`; anything else (e.g. `sin_objeto` or an unknown name) is an error and the box is not written.
 - Boxes are scaled to the frame size when `labels.coordinate_space` is `declared_image_size` (factor frame size / size declared for that image in the file; `native` keeps them), clipped to the frame and dropped when their area is below 1 px² after clipping.
+- Second source (S6): the reviewed non-dangerous object (ONP) labels of `s05r_review import` (`--reviewed-onp`, the import version folder with `review_status.csv` and `reviewed_boxes.csv`). A frame is ONP-reviewed when its status row says `reviewed == true`. Its ONP boxes are added as `objeto_no_peligroso`, scaled from the CVAT image size to the frame, clipped and dropped like native boxes.
+- A frame is background only when its ONP review is confirmed (S7). Without `--reviewed-onp` every frame is `unlabeled`: there is no weapon-only mode (D2). A reviewed frame that is not kept, or whose video or split differs from the index, is an error and the frame is not treated as reviewed.
 
 Label states (`frames.csv` `label_state`):
 
 | State | Meaning |
 |---|---|
-| `positive` | Labelled video, the frame has at least one box. |
-| `empty` | Labelled video, the frame has no box (weapon not visible yet): kept as background. |
-| `negative` | No label file and the video category is `sin_objeto`: empty labels, valid. |
-| `unlabeled` | No label file and another category: label it by hand at stage 5. Reported, not an error. |
-| `missing_in_labels` | Labelled video, but the frame's image id is not in the file. Error. |
+| `positive` | ONP-reviewed and at least one box (native or ONP). |
+| `empty` | ONP-reviewed, no box, video category other than `sin_objeto` (weapon not visible yet): kept as background. |
+| `negative` | ONP-reviewed, no box, video category `sin_objeto`: empty labels, valid. |
+| `unlabeled` | No confirmed ONP review, or no label file for a weapon video (`arma_de_fuego`, `cuchillo`). Native and reviewed ONP boxes are still written. Reported, not an error here; s07 and s08 block it. |
+| `missing_in_labels` | Labelled video, but the frame's image id is not in the file. Error; wins over the ONP review. |
 
 Outputs in `<output-dir>/<version>/` (an existing version is not replaced without `--overwrite`; the version name is letters, digits, `.`, `_`, `-`; nothing is ever written inside `--input`):
 - `frames.csv`: `frame_id, video_id, split, category, label_state, box_count, source` (`source` is `<format>:<file_name>`, e.g. `coco:label.json`, blank without a label file).
-- `boxes.csv`: `box_id, frame_id, video_id, split, class_name, x_min, y_min, width, height, img_width, img_height, source_annotation_id, clipped`. Pixels in the extracted frame, top-left origin, 2 decimals; `box_id` is `<frame_id>_b<NN>`.
-- `meta.json`: version, profile, `created_at` (UTC ISO), the labels rule used (format, file, offset, coordinate space), input counts, label states, class counts, clipped/dropped/scaled counts, per-split counts and the error count.
+- `boxes.csv`: `box_id, frame_id, video_id, split, class_name, x_min, y_min, width, height, img_width, img_height, source_annotation_id, clipped, box_source, original_class`. Pixels in the extracted frame, top-left origin, 2 decimals; `box_id` is `<frame_id>_b<NN>` (native boxes first). `box_source` is `native` or `onp_review`; `original_class` is the raw native class name (e.g. `Handgun`, kept to evaluate per weapon type) or the ONP object key (e.g. `celular`); ONP boxes have a blank `source_annotation_id`.
+- `meta.json`: version, profile, `created_at` (UTC ISO), the labels rule used (format, file, offset, coordinate space), input counts (with `onp_review`, the review folder or null, and `onp_reviewed_frames`), label states, class counts, clipped/dropped/scaled counts and boxes `by_source`, per-split counts and the error count.
 
 Summary: frames per label state, boxes per class, per split, coordinate space with scaled frames, clipped and dropped boxes, errors (the first 50 are listed on stderr).
 
@@ -411,7 +413,7 @@ Metrics (`metrics.json`, all numbers; percentages 0..100):
 | `boxes` | Relative area (box area / frame area) quantiles and histogram, tiny boxes, and a 10x10 heatmap of box centres per split. Tiny = shortest side under `min_side_px` (32) after letterboxing the frame to `imgsz` (640, the training size; `null` = frame pixels), or area under `max_relative_area` when set. |
 | `lighting` | `luma_mean` from the index: distribution overall, per split and per camera, between videos (per-video means) and the mean within-video std. |
 | `background_complexity` | Only with `--image-metrics` (reads every frame): edge density = fraction of pixels whose gradient magnitude is above `gradient_threshold` on the frame downscaled to `max_side`, per split and camera. |
-| `integrity` | Errors per check with up to 10 example frame ids: `missing_files`, `unreadable_frames`, `frames_without_labels`, `labels_unknown_frames`, `unknown_box_frames`, `out_of_bounds_boxes`, `box_count_mismatch`, `unlabeled_frames`, `missing_in_labels`, `split_mismatch` (index split differs from the assignment). Discarded frames by reason are listed, not counted. `unlabeled` frames are errors here: training on them would teach their weapon as background. |
+| `integrity` | Errors per check with up to 10 example frame ids: `missing_files`, `unreadable_frames`, `frames_without_labels`, `labels_unknown_frames`, `unknown_box_frames`, `out_of_bounds_boxes`, `box_count_mismatch`, `unlabeled_frames`, `missing_in_labels`, `split_mismatch` (index split differs from the assignment). Discarded frames by reason are listed, not counted. `unlabeled` frames are errors here: training on them would teach their weapon as background. With `--redundancy`, only selected frames count as `unlabeled` errors (frames dropped by redundancy never reach the dataset nor the ONP review). |
 | `process` | Flags calibrated (yes / no / unknown), redundancy given / redundant count / applied, anonymization: always `NOT DONE: exports contain faces; not for delivery` until stage 3 exists. |
 | `annotation_quality` | `not measured yet` (needs stage 4/6). |
 | `gates`, `gate_summary` | Result of every gate and their counts. |

@@ -175,7 +175,9 @@ def build_quality(inputs: QualityInputs, config: QualityConfig,
     checks["unknown_box_frames"] += m.unknown_box_frames(labelled, boxes)
     checks["out_of_bounds_boxes"] += m.out_of_bounds_boxes(boxes)
     checks["box_count_mismatch"] += m.box_count_mismatches(labelled, boxes)
-    checks["unlabeled_frames"] += m.frames_in_state(frames, "unlabeled")
+    # frames dropped by redundancy never reach the dataset nor the ONP review
+    checks["unlabeled_frames"] += m.frames_in_state([f for f in frames if f.selected],
+                                                    "unlabeled")
     checks["missing_in_labels"] += m.frames_in_state(frames, "missing_in_labels")
     complexity = _complexity(frames, inputs, edge_meter, checks)
     discarded = Counter(r["discard_reason"] or "(none)" for r in inputs.index_rows

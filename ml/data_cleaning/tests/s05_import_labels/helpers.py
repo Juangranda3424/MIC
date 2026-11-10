@@ -7,6 +7,9 @@ from pathlib import Path
 
 from ml.data_cleaning.common.profile import DatasetProfile, load_profile
 from ml.data_cleaning.s05_import_labels.domain.labels import LabelBox, LabelDocument, LabelImage
+from ml.data_cleaning.s05_import_labels.domain.onp_review import (
+    OnpReview, parse_onp_review,
+)
 
 INDEX_COLUMNS = [
     "frame_id", "video_id", "split", "category", "location_id", "camera_id", "source_frame",
@@ -102,3 +105,49 @@ def voc_xml(size: tuple[int, int], objects: list[tuple[str, tuple[float, float, 
     return (f'<annotation verified="yes"><folder>Annotation</folder><size>'
             f"<width>{size[0]}</width><height>{size[1]}</height><depth>3</depth></size>"
             f"<segmented>0</segmented>{body}</annotation>")
+
+
+REVIEW_STATUS_COLUMNS = ["frame_id", "video_id", "split", "batch_id", "reviewed", "n_boxes"]
+REVIEWED_BOX_COLUMNS = ["frame_id", "video_id", "split", "batch_id", "class_name", "object",
+                        "x_min", "y_min", "width", "height", "img_width", "img_height"]
+
+
+def review_rows(rows: list[dict], boxes: dict[str, list[tuple]] | None = None,
+                pending: tuple[str, ...] = ()) -> tuple[list[dict], list[dict]]:
+    """Return s05r_review ``review_status.csv`` and ``reviewed_boxes.csv`` rows.
+
+    ``rows`` are index rows; ``boxes`` maps a frame id to ``(object, [x, y, w, h],
+    (img_width, img_height))`` tuples; frames in ``pending`` are not reviewed.
+    """
+    boxes = boxes or {}
+    status, box_rows = [], []
+    for row in rows:
+        fid = row["frame_id"]
+        reviewed = fid not in pending
+        found = boxes.get(fid, [])
+        status.append({"frame_id": fid, "video_id": row["video_id"], "split": row["split"],
+                       "batch_id": "batch_001", "reviewed": "true" if reviewed else "false",
+                       "n_boxes": str(len(found)) if reviewed else ""})
+        for obj, (x, y, w, h), (iw, ih) in found:
+            box_rows.append({"frame_id": fid, "video_id": row["video_id"], "split": row["split"],
+                             "batch_id": "batch_001", "class_name": "objeto_no_peligroso",
+                             "object": obj, "x_min": f"{x:.2f}", "y_min": f"{y:.2f}",
+                             "width": f"{w:.2f}", "height": f"{h:.2f}", "img_width": str(iw),
+                             "img_height": str(ih)})
+    return status, box_rows
+
+
+def onp_review(rows: list[dict], boxes: dict[str, list[tuple]] | None = None,
+               pending: tuple[str, ...] = ()) -> OnpReview:
+    """Return the parsed ONP review of ``review_rows(rows, boxes, pending)``."""
+    status, box_rows = review_rows(rows, boxes, pending)
+    return parse_onp_review(status, box_rows, "onp/v1")
+
+
+def write_review(folder: Path, rows: list[dict], boxes: dict[str, list[tuple]] | None = None,
+                 pending: tuple[str, ...] = ()) -> Path:
+    """Write an s05r_review import version for ``rows`` into ``folder``; return it."""
+    status, box_rows = review_rows(rows, boxes, pending)
+    write_csv(folder / "review_status.csv", REVIEW_STATUS_COLUMNS, status)
+    write_csv(folder / "reviewed_boxes.csv", REVIEWED_BOX_COLUMNS, box_rows)
+    return folder

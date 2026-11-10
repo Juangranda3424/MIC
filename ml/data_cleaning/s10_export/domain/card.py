@@ -108,8 +108,9 @@ def _classes_and_counts(data: CardInputs) -> list[str]:
     lines += [_row(i, f"`{name}`") for i, name in enumerate(data.classes)]
     lines += ["", "`sin_objeto` (no object) has no id: its frames have an empty label file.",
               "", "## Counts", "",
-              "Images per split and label state (`empty`: labelled with no object; "
-              "`negative`: from a no-object video), and boxes per class.", "",
+              "Images per split and label state (`empty`: reviewed with no object; "
+              "`negative`: reviewed with no object, from a no-object video), and boxes "
+              "per class.", "",
               _row("Split", "Images", *LABEL_STATES, *data.classes),
               "|" + "---|" * (2 + len(LABEL_STATES) + len(data.classes))]
     for split in SPLITS:
