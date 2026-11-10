@@ -26,12 +26,24 @@ split, each source's leakage checks, an ``s08b_merge`` processing row and the
 commands that rebuild it. ``--quality-dir`` then also takes ``NAME=DIR`` once per
 source (NAME as in the merge); a single plain ``DIR`` keeps one gate table.
 
+ONP review provenance (single datasets, with ``--labels-dir``): when the labels
+``meta.json`` records ``inputs.onp_review`` (the ``s05r_review import`` folder),
+the export follows it to that import's ``meta.json``, then its
+``inputs.batches_meta`` (``s05r_review export``) and that one's ``source.meta``
+(``s05a_preannotate``), and adds ``s05a_preannotate`` (models, weights sha256,
+prompts, class filter, confidence, imgsz) and ``s05r_review`` (batches,
+reviewed / pending frames, boxes) processing rows and reproduce commands. A
+relative recorded path is taken from the project root, else from the current
+directory. A broken link (a meta missing or unreadable) exits 2. Labels with
+``onp_review`` null or absent (no ONP review, D2) get a card and stderr warning.
+
 Every ``TODO`` placeholder in the card config prints a warning; so does a
 card config with ``anonymized: false`` (images contain faces: experiments
 only, not for delivery).
 
 Exit codes: 0 exported (or valid with --check-only); 1 precondition or
-validation failed (nothing written); 2 unreadable inputs or invalid card config.
+validation failed (nothing written); 2 unreadable inputs, invalid card config
+or broken ONP provenance chain (nothing written).
 
 Usage:
     python -m ml.data_cleaning.s10_export --dataset ml/datasets/processed/<name> \\
@@ -58,10 +70,11 @@ from ..common.csv_io import read_rows
 from ..s08_materialize.adapters.output_tree import MARKER
 from .adapters.files import digest_files, load_json, sha256_file, write_text_atomic
 from .adapters.git_info import git_commit
+from .adapters.onp_chain import read_onp_chain
 from .adapters.tree_scan import scan_tree
 from .application.export import (
-    INDEX_COLUMNS, MERGE_STAGE, META, ConfigFile, ExportContext, is_merged, precondition_errors,
-    producer_stage, render_outputs,
+    INDEX_COLUMNS, MERGE_STAGE, META, ConfigFile, ExportContext, OnpProvenance, is_merged,
+    missing_onp_review, precondition_errors, producer_stage, render_outputs,
 )
 from .domain.card import NOT_ANONYMIZED
 from .domain.card_config import CardConfig
@@ -95,7 +108,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="Folder with the s07_quality metrics.json; for a merged dataset "
                              "NAME=DIR once per source.")
     parser.add_argument("--labels-dir", type=Path, default=None,
-                        help="Labels version folder with meta.json (gives the profile).")
+                        help="Labels version folder with meta.json (gives the profile and "
+                             "the ONP review provenance).")
     parser.add_argument("--manifest", type=Path, default=None,
                         help="Stage-0 manifest.csv for the capture conditions.")
     parser.add_argument("--version", default=None,
@@ -118,16 +132,23 @@ def _config_file(stage: str, path: Path | str | None) -> ConfigFile:
     return ConfigFile(stage, _display(path), sha256_file(Path(path)))
 
 
-def _configs(args, leakage: dict, quality: dict | None) -> list[ConfigFile]:
-    """Stage config files with their hashes, preferring the paths the reports recorded."""
+def _configs(args, leakage: dict, quality: dict | None,
+             onp: dict[str, Path] | None = None) -> list[ConfigFile]:
+    """Stage config files with their hashes, preferring the paths the reports recorded.
+
+    ``onp`` (``{stage: meta.json}`` of s05a and s05r) goes before ``s05_import_labels``.
+    """
     recorded = {
         "s01_extract": ((quality or {}).get("inputs") or {}).get("extract_config"),
         "s07_quality": ((quality or {}).get("inputs") or {}).get("config"),
         "s08_materialize": (leakage.get("inputs") or {}).get("config"),
         "s05_import_labels": args.labels_dir / "meta.json" if args.labels_dir else None,
     }
-    configs = [_config_file(stage, recorded.get(stage) or default)
-               for stage, default in DEFAULT_CONFIGS.items()]
+    configs = []
+    for stage, default in DEFAULT_CONFIGS.items():
+        if stage == "s05_import_labels":
+            configs += [_config_file(name, path) for name, path in (onp or {}).items()]
+        configs.append(_config_file(stage, recorded.get(stage) or default))
     return configs + [_config_file("s10_export_card", args.card_config)]
 
 
@@ -157,6 +178,27 @@ def _quality_dirs(values: list[str] | None) -> tuple[Path | None, dict[str, Path
 def _project_path(path: str) -> Path:
     """A recorded path: repository-relative ones are taken from the project root."""
     return Path(path) if Path(path).is_absolute() else PROJECT_ROOT / path
+
+
+def _recorded_path(path: str) -> Path:
+    """A recorded path that may be relative to the project root or to the current dir."""
+    project = _project_path(path)
+    return project if Path(path).is_absolute() or project.exists() else Path(path)
+
+
+def _onp_provenance(labels_meta: dict | None,
+                    leakage: dict) -> tuple[OnpProvenance | None, dict[str, Path] | None]:
+    """The labels' ONP review chain and its ``{stage: meta.json}`` configs (None, None
+    without one); ValueError when a link is broken."""
+    onp_review = ((labels_meta or {}).get("inputs") or {}).get("onp_review")
+    if not onp_review or is_merged(leakage):
+        return None, None
+    metas = read_onp_chain(onp_review, _recorded_path)
+    onp = OnpProvenance(
+        preannotate=metas.preannotate, preannotate_dir=_display(metas.preannotate_path.parent),
+        export=metas.export, export_dir=_display(metas.export_path.parent),
+        review=metas.review, review_dir=_display(metas.review_path.parent))
+    return onp, {"s05a_preannotate": metas.preannotate_path, "s05r_review": metas.review_path}
 
 
 def _try_json(path: Path) -> dict:
@@ -214,6 +256,7 @@ def _read_context(args, leakage: dict) -> ExportContext:
     quality = _read_optional_json(quality_dir / "metrics.json" if quality_dir else None)
     quality_by_source = _named_quality(named, leakage)
     labels_meta = _read_optional_json(args.labels_dir / "meta.json" if args.labels_dir else None)
+    onp, onp_configs = _onp_provenance(labels_meta, leakage)
     manifest = (read_rows(args.manifest, MANIFEST_COLUMNS, "manifest")
                 if args.manifest is not None else None)
     return ExportContext(
@@ -229,10 +272,12 @@ def _read_context(args, leakage: dict) -> ExportContext:
                              ["dataset", *INDEX_COLUMNS] if merged else INDEX_COLUMNS,
                              "materialized index"),
         leakage=leakage, quality=quality, labels_meta=labels_meta, manifest_rows=manifest,
-        configs=_merge_configs(args, leakage) if merged else _configs(args, leakage, quality),
+        configs=(_merge_configs(args, leakage) if merged
+                 else _configs(args, leakage, quality, onp_configs)),
         sources=_merge_sources(leakage) if merged else None,
         quality_by_source=quality_by_source,
-        quality_dirs=None if named is None else {n: _display(d) for n, d in named.items()})
+        quality_dirs=None if named is None else {n: _display(d) for n, d in named.items()},
+        onp=onp)
 
 
 def _print_errors(title: str, errors) -> None:
@@ -248,6 +293,10 @@ def _warnings(ctx: ExportContext) -> None:
         print(f"WARNING: card field {field!r} is a TODO placeholder", file=sys.stderr)
     if not ctx.card.anonymized:
         print(NOT_ANONYMIZED.removeprefix("> ").replace("**", ""), file=sys.stderr)
+    if missing_onp_review(ctx):
+        print(f"WARNING: NO ONP REVIEW: labels {(ctx.labels_meta or {}).get('version')} have "
+              "no reviewed ONP labels (labels meta inputs.onp_review is null, D2)",
+              file=sys.stderr)
 
 
 def _progress(number: int, total: int) -> None:

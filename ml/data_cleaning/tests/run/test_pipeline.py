@@ -83,6 +83,24 @@ class ConfigValidationTest(unittest.TestCase):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 PipelineConfig.from_dict(data)
 
+    def test_onp_review_is_optional_and_resolved_like_data_root(self):
+        self.assertIsNone(PipelineConfig.from_dict(valid_dict()).onp_review)
+        config = PipelineConfig.from_dict(valid_dict(onp_review="ml/datasets/review/onp/v1"))
+        self.assertEqual(config.onp_review, PROJECT_ROOT / "ml/datasets/review/onp/v1")
+        config = PipelineConfig.from_dict(valid_dict(onp_review="/data/review/onp/v1"))
+        self.assertEqual(config.onp_review, Path("/data/review/onp/v1"))
+
+    def test_invalid_onp_review_type_is_rejected(self):
+        for value in (3, "", "  ", ["/a"], None):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "onp_review"):
+                PipelineConfig.from_dict(valid_dict(onp_review=value))
+
+    def test_shipped_pipelines_have_no_onp_review(self):
+        for name in ("uclm", "mock_attack"):
+            with self.subTest(name=name):
+                self.assertIsNone(load_pipeline(name).onp_review)
+        self.assertIsNone(load_pipeline("own_recordings", raw_input="/videos").onp_review)
+
     def test_extra_args_are_kept_per_stage(self):
         config = PipelineConfig.from_dict(valid_dict(extra_args={"s01_extract": ["--limit", "3"]}))
         self.assertEqual(config.extra_args, {"s01_extract": ("--limit", "3")})
@@ -167,6 +185,11 @@ class PathsTest(unittest.TestCase):
         self.assertEqual(paths.reports_dir, Path("/data/reports/v2"))
         self.assertEqual(paths.processed, Path("/data/processed/set_v2"))
         self.assertEqual(paths.runs_dir, Path("/data/runs"))
+        self.assertEqual(paths.preannotations_root, Path("/data/preannotations"))
+        self.assertEqual(paths.proposals_dir, Path("/data/preannotations/v2"))
+        self.assertEqual(paths.review_cvat_root, Path("/data/review/cvat"))
+        self.assertEqual(paths.review_cvat_dir, Path("/data/review/cvat/v2"))
+        self.assertEqual(paths.review_onp_dir, Path("/data/review/onp/v2"))
 
 
 class StageRangeTest(unittest.TestCase):
@@ -175,9 +198,16 @@ class StageRangeTest(unittest.TestCase):
         self.assertEqual(STAGES[0], "s00_register")
         self.assertEqual(STAGES[-1], "s10_export")
 
+    def test_onp_stages_run_after_redundancy_and_before_import_labels(self):
+        self.assertEqual(STAGES, (
+            "s00_register", "s00_split", "s01_extract", "s02_redundancy",
+            "s05a_preannotate", "s05r_review", "s05_import_labels",
+            "s07_quality", "s08_materialize", "s10_export"))
+
     def test_from_and_to_are_inclusive(self):
         self.assertEqual(select_stages("s02_redundancy", "s07_quality"),
-                         ["s02_redundancy", "s05_import_labels", "s07_quality"])
+                         ["s02_redundancy", "s05a_preannotate", "s05r_review",
+                          "s05_import_labels", "s07_quality"])
         self.assertEqual(select_stages(start="s08_materialize"),
                          ["s08_materialize", "s10_export"])
         self.assertEqual(select_stages(end="s00_split"), ["s00_register", "s00_split"])
@@ -219,6 +249,12 @@ class ArgvTest(unittest.TestCase):
             "s02_redundancy": ["--index", f"{r}/interim/frames_index.csv",
                                "--frames-dir", f"{r}/interim/frames",
                                "--output", f"{r}/interim/redundancy_index.csv"],
+            "s05a_preannotate": ["--index", f"{r}/interim/frames_index.csv",
+                                 "--frames-dir", f"{r}/interim/frames",
+                                 "--output-dir", f"{r}/preannotations", "--version", "v1"],
+            "s05r_review": ["export", "--proposals", f"{r}/preannotations/v1",
+                            "--frames-dir", f"{r}/interim/frames",
+                            "--output-dir", f"{r}/review/cvat", "--version", "v1"],
             "s05_import_labels": ["--input", "/videos", "--profile", "uclm",
                                   "--manifest", f"{r}/interim/manifest.csv",
                                   "--index", f"{r}/interim/frames_index.csv",
@@ -251,7 +287,8 @@ class ArgvTest(unittest.TestCase):
                 self.assertEqual(build_argv(stage, self.config, self.paths), self.expected[stage])
 
     def test_overwrite_only_reaches_stages_that_support_it(self):
-        supported = {"s01_extract", "s05_import_labels", "s08_materialize"}
+        supported = {"s01_extract", "s05a_preannotate", "s05r_review", "s05_import_labels",
+                     "s08_materialize"}
         for stage in STAGES:
             argv = build_argv(stage, self.config, self.paths, overwrite=True)
             with self.subTest(stage=stage):
@@ -274,6 +311,38 @@ class ArgvTest(unittest.TestCase):
         self.paths.event_windows.write_text("video_id,start_s,end_s\n", encoding="utf-8")
         argv = build_argv("s02_redundancy", self.config, self.paths)
         self.assertEqual(argv[-2:], ["--event-windows", str(self.paths.event_windows)])
+
+    def test_preannotate_reads_the_redundancy_index_only_when_it_exists(self):
+        self.paths.redundancy.parent.mkdir(parents=True)
+        self.paths.redundancy.write_text("frame_id,selected\n", encoding="utf-8")
+        argv = build_argv("s05a_preannotate", self.config, self.paths, overwrite=True)
+        self.assertEqual(argv, [
+            "--index", str(self.paths.index), "--frames-dir", str(self.paths.frames_dir),
+            "--redundancy", str(self.paths.redundancy),
+            "--output-dir", str(self.root / "preannotations"), "--version", "v1",
+            "--overwrite"])
+
+    def test_review_export_is_the_export_subcommand_with_overwrite_last(self):
+        argv = build_argv("s05r_review", self.config, self.paths, overwrite=True)
+        self.assertEqual(argv[0], "export")
+        self.assertEqual(argv[-1], "--overwrite")
+        self.assertEqual(command_line("s05r_review", argv).split()[:4],
+                         ["python", "-m", "ml.data_cleaning.s05r_review", "export"])
+
+    def test_import_labels_gets_reviewed_onp_when_onp_review_is_set(self):
+        config = PipelineConfig.from_dict(valid_dict(data_root=str(self.root),
+                                                     onp_review="/rev/onp/v1"))
+        argv = build_argv("s05_import_labels", config, self.paths, overwrite=True)
+        self.assertEqual(argv, self.expected["s05_import_labels"]
+                         + ["--reviewed-onp", "/rev/onp/v1", "--overwrite"])
+
+    def test_onp_review_changes_no_other_stage_argv(self):
+        config = PipelineConfig.from_dict(valid_dict(data_root=str(self.root),
+                                                     onp_review="/rev/onp/v1"))
+        for stage in STAGES:
+            if stage != "s05_import_labels":
+                with self.subTest(stage=stage):
+                    self.assertEqual(build_argv(stage, config, self.paths), self.expected[stage])
 
     def test_command_line_is_a_python_m_call(self):
         line = command_line("s00_split", ["--manifest", "/a b/m.csv"])
