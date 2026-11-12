@@ -84,6 +84,15 @@ class CliTest(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         self.assertIn("python -m ml.data_cleaning.s00_register --input /videos/own ", out)
 
+    def test_own_recordings_dry_run_shows_the_whole_chain(self):
+        code, out, err = call(["--pipeline", "own_recordings", "--dry-run",
+                               "--raw-input", "/videos/own"])
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("split_groups_own_recordings.json", out)
+        for stage in ("s05a_preannotate", "s05r_review"):
+            with self.subTest(stage=stage):
+                self.assertIn(stage, out)
+
     def test_without_raw_input_the_pipeline_value_is_used(self):
         code, out, _ = call(["--pipeline", "uclm", "--dry-run", "--to", "s00_register"])
         self.assertEqual(code, 0)

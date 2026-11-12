@@ -69,5 +69,5 @@ Totals per camera: 20 takes x 3 people x 3 locations = 180 takes (`AF` 27, `CU` 
 
 1. Copy the videos into one folder per class or keep the class prefix (the profile resolves the class from the name prefix, then the folder).
 2. Register: `python -m ml.data_cleaning.s00_register --profile own_recordings ...` (see the main README).
-3. The split needs its own groups config mapping `P001` to train, `P002` to val and `P003` to test.
+3. The pipeline file already passes `s00_split/config/split_groups_own_recordings.json` to the split (`P001` train, `P002` val, `P003` test). After the first run, freeze the test set with `python -m ml.data_cleaning.s00_split --manifest ml/datasets/own_recordings/interim/manifest.csv --config ml/data_cleaning/s00_split/config/split_groups_own_recordings.json --output ml/datasets/own_recordings/interim/split_assignment.csv --freeze` and commit the config (without `--manifest` and `--output` the stage reads and writes the UCLM files under `ml/datasets/interim`).
 4. Then the ONP pre-annotation and CVAT review run like for every dataset (`run/` pauses for the review).
