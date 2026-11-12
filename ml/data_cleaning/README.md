@@ -59,6 +59,7 @@ ml/data_cleaning/
 ├── s05a_preannotate/    stage 5a: objeto_no_peligroso box proposals (YOLO COCO + YOLOE) for human review
 ├── s05r_review/         stage 5r: proposals ↔ CVAT review batches, reviewed boxes and review status
 ├── s05_import_labels/   stage 5 (import half): existing label files → per-frame labels and boxes
+├── s06_onp_inventory/   stage 6: reviewed non-dangerous objects per object x split x dataset, gaps to record
 ├── s07_quality/         stage 7: quality metrics, gates and HTML report before training
 ├── s08_materialize/     stage 8: train/val/test (Ultralytics layout) with leakage checks
 ├── s08b_merge/          stage 8b: merge several s08 datasets (hardlinks) with combined leakage checks
@@ -91,6 +92,7 @@ License and consent are not tracked per video: they are stated only in the final
 | `s05a_preannotate/` (stage 5a) | Propose `objeto_no_peligroso` boxes on the kept (and selected) frames with YOLO COCO and YOLOE, one detector per object of `common/onp_objects.py`, and write a versioned proposal set (`proposals.csv`, `frames.csv`, `proposals_coco.json`, `meta.json`) for human review. Not read by any later stage yet and not run by `run/`. |
 | `s05r_review/` (stage 5r) | Exchange the s05a proposals with CVAT for the mandatory human review (S5): `export` splits one proposal version into CVAT review batches (flat images + COCO 1.0 `instances_default.json`, `labels.json`, `batches.csv`), `import` turns the CVAT COCO exports of reviewed batches into `reviewed_boxes.csv` and a per-frame `review_status.csv`, read by `s05_import_labels --reviewed-onp`. `run/` runs `export` and pauses for the review; `import` is run by hand (it needs the CVAT zips). |
 | `s05_import_labels/` (stage 5, import half) | Read the dataset's own label files (UCLM: COCO `label.json` beside each video) for every kept frame and write a versioned label table: `frames.csv` (label state per frame), `boxes.csv` (boxes in frame pixels, unified class) and `meta.json`. Pseudo-labelling / tracking (stage 5b) needs a trained model and is not built. |
+| `s06_onp_inventory/` (stage 6) | Count the reviewed `objeto_no_peligroso` boxes of one or more label versions per object of `common/onp_objects.py`, split and dataset (every object listed, zeros included) and report the cells below the per-split minimum as gaps, so the own recordings (`recording_plan/`) complement the public datasets. Writes `inventory.csv`, `gaps.csv`, `meta.json`. Cross-dataset and read-only: not run by `run/`. |
 | `s07_quality/` (stage 7) | Quality report before training: coverage per split / camera / location / subject, class sufficiency vs Ultralytics guidance, background share, box area, tiny boxes and centre heatmaps, lighting spread, optional background complexity, integrity and process status. Writes `metrics.json` + a self-contained `quality_report.html`; stops (exit 1) when a blocking gate in `config/quality_gates.json` fails. |
 | `s08_materialize/` (stage 8) | Build `images/{train,val,test}` and `labels/{train,val,test}` from the split assignment (kept, selected, labelled frames only; YOLO labels with the `common/categories.py` class order; hardlinks by default) plus `materialized_index.csv`, and check leakage: video/location in one split and no identical file across splits (blocking), subject/camera across splits and cross-split pHash near-duplicates (warning), every class in every split (blocking). `--check-only` checks without writing. |
 | `s08b_merge/` (stage 8b) | Merge several finished `s08_materialize` outputs (each keeps its own curation and split) into one tree of hardlinks, with a `dataset` column in `materialized_index.csv`; refuses unfinished or failed inputs, different classes, `frame_id` / file-name collisions and a failed combined leakage check. Not run by `run/`: run it by hand after each source's s08, then `s10_export`. |
@@ -395,6 +397,37 @@ UCLM evidence: `image_id = source_frame + 1` on all 279 label files; each file d
 | `cli.py`, `__main__.py` | Argument parsing, profile loading and exit codes only. |
 
 Tests mirror the layers under `tests/s05_import_labels/`.
+
+### `s06_onp_inventory/` (stage 6: reviewed non-dangerous objects and gaps)
+
+Answers "which objects of the list do we already have reviewed, where, and which ones do we still have to record?". It only reads label versions; nothing upstream is changed.
+
+Run: `python -m ml.data_cleaning.s06_onp_inventory --labels uclm=ml/datasets/labels/v2 --labels mock_attack=ml/datasets/mock_attack/labels/v2 [--min-train 30] [--min-val 10] [--min-test 10] [--output-dir ml/datasets/reports/onp_inventory]`
+
+Inputs: one `--labels <name>=<dir>` per dataset (repeatable; without `<name>=` the folder name is the dataset name), each a `s05_import_labels` output with `frames.csv`, `boxes.csv` and `meta.json`. Only boxes with `box_source = onp_review` count: the ones a human confirmed in CVAT. Native weapon boxes are ignored. Label versions written before the ONP review existed (no `box_source` / `original_class` columns) are rejected with exit 2: import them again with the current stage.
+
+Outputs in `--output-dir`:
+
+| File | Content |
+|---|---|
+| `inventory.csv` | One row per object x split x dataset, in the order of `common/onp_objects.py`, then train / val / test, then the `--labels` order: `object`, `confused_with`, `detector`, `split`, `dataset`, `instances` (reviewed boxes), `frames` (distinct frames with one), `videos` (distinct videos with one). Every one of the 13 objects appears in every split and dataset, zeros included. |
+| `gaps.csv` | One row per object x split whose instances summed over the datasets are below the split minimum: `object`, `split`, `instances`, `minimum`, `missing` (= minimum - instances) and `datasets` (`name=count;name=count`). Same order. Empty when nothing is below the minimum. |
+| `meta.json` | `stage`, `created_at`, `minimums`, `inputs` (per dataset: `labels_dir`, labels `version`, frame and box counts) and `totals` (`datasets`, `onp_instances` per split, `onp_instances_by_dataset`, `reviewed_frames` per dataset and split = frames whose `label_state` is not `unlabeled` / `missing_in_labels`, `minimums`, `cells_below_minimum`), `runtime_s`. |
+
+The minimum is a floor per split that flags an object absent or nearly absent in that split, not a training-sufficiency target (Ultralytics' >= 1500 images / >= 10000 instances per class applies to `objeto_no_peligroso` as a whole, measured by `s07_quality`). Defaults: train 30, val 10, test 10 reviewed instances per object. The recording plan gives every object three takes per split, about 30 reviewed instances per object and split from the own recordings alone, so train 30 means "at least one full object block exists" and val / test 10 keep a per-object evaluation possible.
+
+The stdout summary lists the datasets, the ONP instances per split, the number of cells below the minimum out of 39 (13 objects x 3 splits) and one line per gap (`llaves train: 2 of 30 (missing 28)`).
+
+Exit codes: 0 inventory written (gaps are information for the recordings, not a failure); 2 unreadable or invalid inputs (missing file or column, unknown object key, split or box source, duplicated dataset name, negative minimum, malformed `--labels`). Nothing is written on exit 2.
+
+| Path | Layer / responsibility |
+|---|---|
+| `domain/` | Pure rules: `inventory.py` (counting per cell, gaps, totals, minimum validation), `errors.py`. No I/O. |
+| `adapters/io.py` | Labels `meta.json` input, atomic CSV / JSON outputs. |
+| `application/build_report.py` | `--labels` parsing, reading one label version, summary lines, meta payload. |
+| `cli.py`, `__main__.py` | Argument parsing and exit codes only. |
+
+Tests under `tests/s06_onp_inventory/`.
 
 ### `s07_quality/` (stage 7: quality report and gates)
 
