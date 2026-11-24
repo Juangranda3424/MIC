@@ -27,6 +27,7 @@ ALERT_JSON = {
     "timestamp": "2026-10-26T12:00:00+00:00",
     "critical_level": "High",
     "alert_status": "pending",
+    "frame_count": 0,
 }
 
 VALID_TOKEN = mock.AsyncMock(return_value=({"sub": "1"}, None))
@@ -41,7 +42,8 @@ class ListAlertsServiceTest(unittest.IsolatedAsyncioTestCase):
     async def test_maps_rows_to_alert_dicts_and_passes_the_limit(self):
         db = object()
         with mock.patch.object(alert_service.alert_repository, "get_recent_alerts",
-                               mock.AsyncMock(return_value=[ROW])) as repo:
+                               mock.AsyncMock(return_value=[ROW])) as repo, \
+             mock.patch.object(alert_service.alert_frame_store, "count_frames", return_value=0):
             alerts = await alert_service.list_alerts(db, limit=20)
 
         repo.assert_awaited_once_with(db, 20)
