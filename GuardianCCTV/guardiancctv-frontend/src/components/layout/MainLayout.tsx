@@ -8,6 +8,7 @@ import { Toast } from "primereact/toast";
 import { useToastMsg } from "../../utils/useToastMsg";
 import { AlertsProvider } from "../../features/alerts/context/AlertsProvider";
 import type { LiveAlert } from "../../features/alerts/types";
+import { ROLES } from "../../config/constants";
 
 const LIVE_ALERT_LIFE_MS = 10000;
 
@@ -30,31 +31,36 @@ export const MainLayout = () => {
         );
     };
 
-    // 1. Lo extraemos como una variable normal. 
-    // Si aún no ha cargado, será undefined, pero React actualizará esto automáticamente cuando llegue.
+    // Datos del usuario
     const name = auth?.user?.name;
-    
-    // 2. Calculamos la primera letra de forma segura
     const firstLetter = name ? name.charAt(0).toUpperCase() : "U";
+    const roleId = auth?.user?.role_id;
 
-    // Opciones del menú
-    const items = [
+    // Opciones del menú (sin `roles` = visible para todos)
+    const allItems = [
         {
             label: 'Cámaras',
             icon: 'pi pi-video',
-            command: () => navigate('/')
-        },
-        {
-            label: 'Seguridad y Accesos',
-            icon: 'pi pi-lock',
-            command: () => navigate('/security-access')
+            command: () => navigate('/'),
         },
         {
             label: 'Historial de Alertas',
             icon: 'pi pi-clipboard',
-            command: () => navigate('/alerts')
+            roles: [ROLES.ADMIN, ROLES.SUPERVISOR],
+            command: () => navigate('/alerts'),
+        },
+        {
+            label: 'Seguridad y Accesos',
+            icon: 'pi pi-lock',
+            roles: [ROLES.ADMIN],
+            command: () => navigate('/security-access'),
         },
     ];
+
+    // Nos quedamos solo con lo que el rol actual puede ver
+    const items = allItems.filter(
+        (item) => !item.roles || (roleId !== undefined && item.roles.includes(roleId))
+    );
 
     // Gestiona el cierre de sesion
     const handleLogout = async () => {
@@ -80,10 +86,11 @@ export const MainLayout = () => {
     // Lado izquierdo Navbar
     const start = (
         <div className="flex items-center">
-            {/* Pasamos el texto (firstLetter) directamente, no una función */}
-            <Avatar label={firstLetter} className="m-05" style={{ backgroundColor: 'var(--primary-color)', color: 'var(--tertiary-color)' }}/>
-            
-            {/* Si name no existe aún, mostramos "Cargando..." */}
+            <Avatar
+                label={firstLetter}
+                className="m-05"
+                style={{ backgroundColor: 'var(--primary-color)', color: 'var(--tertiary-color)' }}
+            />
             <p className="m-05r">
                 {name || "Cargando..."}
             </p>

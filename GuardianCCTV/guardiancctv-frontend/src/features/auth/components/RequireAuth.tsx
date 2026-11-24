@@ -1,17 +1,24 @@
 import { useLocation, Navigate, Outlet } from "react-router-dom";
 import { useAuth } from "../context/AuthProvider";
 
-export const RequireAuth = () => {
+interface RequireAuthProps {
+    allowedRoles?: number[]; // ids de rol permitidos. Si no se pasa, basta con estar autenticado
+}
+
+export const RequireAuth = ({ allowedRoles }: RequireAuthProps) => {
     const { auth } = useAuth();
     const location = useLocation();
 
-    // Verificamos si existe un accessToken en nuestra memoria global
-    if (auth?.accessToken) {
-        // Outlet significa "Déjalo pasar a la ruta que estaba intentando ver"
-        return <Outlet />;
+    // 1. Sin token -> al login
+    if (!auth?.accessToken) {
+        return <Navigate to="/login" state={{ from: location }} replace />;
     }
 
-    // Si no hay token, lo redirigimos al login.
-    // Guardamos la ruta a la que intentaba ir (state) para devolverlo ahí después de que inicie sesión.
-    return <Navigate to="/login" state={{ from: location }} replace />;
+    // 2. La ruta exige roles y el usuario no tiene uno permitido
+    if (allowedRoles && !allowedRoles.includes(auth.user?.role_id)) {
+        return <Navigate to="/unauthorized" replace />;
+    }
+
+    // 3. Todo correcto
+    return <Outlet />;
 };
