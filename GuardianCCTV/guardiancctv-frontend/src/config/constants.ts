@@ -15,3 +15,9 @@ export const ENDPOINTS = {
     return `${WS_BASE_URL}${path}/${camaraId}`;
   },
 };
+
+export const ROLES = {
+  ADMIN: 1,
+  SUPERVISOR: 2,
+  GUARDIA: 3,
+};
