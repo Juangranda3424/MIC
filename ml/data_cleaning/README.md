@@ -61,7 +61,7 @@ ml/data_cleaning/
 ├── s08b_merge/          stage 8b: merge several s08 datasets (hardlinks) with combined leakage checks
 ├── s10_export/          stage 10: validated export with data.yaml, dataset card, checksums
 ├── profiles/            per-dataset JSON profiles (see profiles/README.md)
-├── common/              code shared by stages (categories, profile loader, CSV, splits, review server)
+├── common/              code shared by stages (categories, non-dangerous objects, profile loader, CSV, splits, review server)
 ├── pipelines/          per-dataset pipeline files for the orchestrator
 ├── run/                orchestrator: run stages X..Y with one command (`python -m ml.data_cleaning.run`)
 ├── legacy/              standalone scripts for the old weapons_yolo dataset
@@ -239,7 +239,7 @@ Over-pruning review (`python -m ml.data_cleaning.s02_redundancy.review`, same sh
 | `application/` | Use cases: `find_redundancy.py` (per-video grouping → index rows, summary), `review.py` (page items, report lines). |
 | `cli.py`, `__main__.py`, `review/` | Argument parsing and exit codes only. |
 
-Shared in `common/`: `csv_io.py` (required columns, atomic write), `splits.py` (split list parsing), `review_server.py` (localhost review server: page, items, images confined to the frames dir, judgment POST). `s01_extract` still has its own copies; it can move to these later.
+Shared in `common/`: `onp_objects.py` (the closed list of 13 `objeto_no_peligroso` objects from PROC-01: subtype key, the weapon it resembles, pre-annotation detector `coco` or `yoloe` and its English query), `csv_io.py` (required columns, atomic write), `splits.py` (split list parsing), `review_server.py` (localhost review server: page, items, images confined to the frames dir, judgment POST). `s01_extract` still has its own copies; it can move to these later.
 
 Tests mirror the layers under `tests/s02_redundancy/`.
 
