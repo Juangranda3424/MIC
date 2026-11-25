@@ -11,7 +11,7 @@ from collections.abc import Iterable
 
 import numpy as np
 
-from ...common.categories import LABELED_CATEGORIES
+from ...common.categories import DETECTION_CLASSES, LABELED_CATEGORIES, OBJETO_NO_PELIGROSO
 from ...common.splits import KNOWN_SPLITS
 from .records import BoxRecord, FrameRecord
 
@@ -20,6 +20,7 @@ BACKGROUND_STATES = ("empty", "negative")
 AREA_BIN_EDGES = (0.0, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 1.0)
 MAX_EXAMPLES = 10
 BLANK = "(blank)"
+WEAPON_CLASSES = tuple(c for c in DETECTION_CLASSES if c != OBJETO_NO_PELIGROSO)
 
 
 def _pct(part: int, whole: int) -> float | None:
@@ -233,6 +234,48 @@ def box_count_mismatches(frames: list[FrameRecord], boxes: list[BoxRecord]) -> l
 def frames_in_state(frames: list[FrameRecord], state: str) -> list[str]:
     """Frame ids with the given label state."""
     return [f.frame_id for f in frames if f.label_state == state]
+
+
+def box_iou(a: BoxRecord, b: BoxRecord) -> float:
+    """Intersection over union of two pixel boxes (0.0 when the union is empty)."""
+    inter_w = min(a.x + a.width, b.x + b.width) - max(a.x, b.x)
+    inter_h = min(a.y + a.height, b.y + b.height) - max(a.y, b.y)
+    inter = max(0.0, inter_w) * max(0.0, inter_h)
+    union = a.width * a.height + b.width * b.height - inter
+    return inter / union if union > 0 else 0.0
+
+
+def onp_weapon_overlap(frames: list[FrameRecord], boxes: list[BoxRecord],
+                       iou_threshold: float) -> dict:
+    """Pairs of an ``objeto_no_peligroso`` box and a weapon box of the same frame.
+
+    A pair counts when its IoU is >= ``iou_threshold`` (the same object labelled
+    as weapon and as non-dangerous). Only boxes of ``frames`` are considered;
+    ``applicable`` is False when none of them is an ONP box. Examples (file
+    order, up to ``MAX_EXAMPLES``) give the frame, ONP object, weapon class and IoU.
+    """
+    split_of = {f.frame_id: f.split for f in frames}
+    by_frame: dict[str, list[BoxRecord]] = defaultdict(list)
+    for b in boxes:
+        if b.frame_id in split_of:
+            by_frame[b.frame_id].append(b)
+    considered = [b for mine in by_frame.values() for b in mine]
+    onp = [b for b in considered if b.class_name == OBJETO_NO_PELIGROSO]
+    pairs = []
+    for o in onp:
+        for w in by_frame[o.frame_id]:
+            if w.class_name in WEAPON_CLASSES:
+                iou = box_iou(o, w)
+                if iou >= iou_threshold:
+                    pairs.append({"frame_id": o.frame_id, "split": split_of[o.frame_id],
+                                  "onp_object": o.original_class or BLANK,
+                                  "weapon_class": w.class_name, "iou": round(iou, 4)})
+    per_split = Counter(p["split"] for p in pairs)
+    return {"iou_threshold": iou_threshold, "applicable": bool(onp), "onp_boxes": len(onp),
+            "weapon_boxes": sum(b.class_name in WEAPON_CLASSES for b in considered),
+            "pairs": len(pairs), "frames": len({p["frame_id"] for p in pairs}),
+            "per_split": {s: per_split[s] for s in KNOWN_SPLITS},
+            "examples": pairs[:MAX_EXAMPLES]}
 
 
 def integrity_summary(checks: dict[str, list[str]], discarded: dict[str, int]) -> dict:

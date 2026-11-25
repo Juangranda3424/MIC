@@ -480,6 +480,7 @@ Metrics (`metrics.json`, all numbers; percentages 0..100):
 | `integrity` | Errors per check with up to 10 example frame ids: `missing_files`, `unreadable_frames`, `frames_without_labels`, `labels_unknown_frames`, `unknown_box_frames`, `out_of_bounds_boxes`, `box_count_mismatch`, `unlabeled_frames`, `missing_in_labels`, `split_mismatch` (index split differs from the assignment). Discarded frames by reason are listed, not counted. `unlabeled` frames are errors here: training on them would teach their weapon as background. With `--redundancy`, only selected frames count as `unlabeled` errors (frames dropped by redundancy never reach the dataset nor the ONP review). |
 | `process` | Flags calibrated (yes / no / unknown), redundancy given / redundant count / applied, anonymization: always `NOT DONE: exports contain faces; not for delivery` until stage 3 exists. |
 | `annotation_quality` | `not measured yet` (needs stage 4/6). |
+| `onp_weapon_overlap` | Pairs of an `objeto_no_peligroso` box and a weapon box (`arma_de_fuego`, `cuchillo`) of the same frame with IoU >= `iou_threshold` (default 0.5, inclusive), counted over selected labelled frames: total pairs, frames, pairs per split, ONP / weapon box counts and up to 10 examples (frame id, split, ONP object from `original_class`, weapon class, IoU). Such a pair means the same object was labelled as weapon and as non-dangerous: fix it in review. Without ONP boxes it is `applicable: false` (not applicable, never an error). |
 | `gates`, `gate_summary` | Result of every gate and their counts. |
 
 `quality_report.html` shows the same numbers: a gate summary card at the top (BLOCKED / READY WITH WARNINGS / READY), then the sections with tables and inline SVG charts (hover a bar or cell for its value). It is self-contained (inline CSS and SVG, no script, no external URL), follows the system light/dark theme and fits a phone screen.
@@ -496,8 +497,9 @@ Gates (`s07_quality/config/quality_gates.json`, committed: the team's thresholds
 | `tiny_boxes` | warning | tiny boxes <= `max_pct` (20 %) |
 | `flags_calibrated` | warning | at least one extract flag threshold is not null |
 | `anonymization` | warning | faces anonymized (always fails today) |
+| `onp_weapon_overlap` | warning | no ONP / weapon pair at or above the IoU threshold (passes as not applicable without ONP boxes) |
 
-The other sections of the config are `sufficiency` (`min_images_per_class`, `min_instances_per_class`), `background_share` (`min_pct`, `max_pct`), `tiny_box` (`min_side_px`, `imgsz`, `max_relative_area`) and `edge_density` (`gradient_threshold` 40.0 on 0..255 gray, `max_side` 320). Validation is strict: unknown keys or gate ids, a gate listed twice, an unknown severity, an empty description, booleans as numbers or out-of-range values exit 2.
+The other sections of the config are `sufficiency` (`min_images_per_class`, `min_instances_per_class`), `background_share` (`min_pct`, `max_pct`), `tiny_box` (`min_side_px`, `imgsz`, `max_relative_area`), `edge_density` (`gradient_threshold` 40.0 on 0..255 gray, `max_side` 320) and `onp_overlap` (`iou_threshold` 0.5, a number in (0, 1]). Validation is strict: unknown keys or gate ids, a gate listed twice, an unknown severity, an empty description, booleans as numbers or out-of-range values exit 2.
 
 Exit codes: 0 no blocking gate failed (warnings allowed); 1 a blocking gate failed (both outputs are still written); 2 unreadable or invalid inputs (missing file or column, bad JSON, invalid config, frames dir not a directory).
 

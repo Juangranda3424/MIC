@@ -26,7 +26,7 @@ REDUNDANCY_COLUMNS = ["frame_id", "redundant", "selected"]
 COVERAGE_DIMENSIONS = ("category", "camera_id", "location_id", "subject_id", "environment")
 METRICS_KEYS = ("schema_version", "inputs", "counts", "coverage", "sufficiency",
                 "background_share", "boxes", "lighting", "background_complexity", "integrity",
-                "process", "annotation_quality")
+                "process", "annotation_quality", "onp_weapon_overlap")
 ANONYMIZATION_NOTE = "NOT DONE: exports contain faces; not for delivery"
 ANNOTATION_NOTE = "not measured yet (needs stage 4/6: annotation guide and label audit)"
 
@@ -81,7 +81,8 @@ def _boxes(rows: list[dict]) -> list[BoxRecord]:
             frame_id=row["frame_id"], split=row["split"], class_name=row["class_name"],
             x=_float(row["x_min"], what), y=_float(row["y_min"], what),
             width=_float(row["width"], what), height=_float(row["height"], what),
-            img_width=_int(row["img_width"], what), img_height=_int(row["img_height"], what)))
+            img_width=_int(row["img_width"], what), img_height=_int(row["img_height"], what),
+            original_class=row.get("original_class") or ""))
     return boxes
 
 
@@ -204,6 +205,9 @@ def build_quality(inputs: QualityInputs, config: QualityConfig,
         "integrity": m.integrity_summary(checks, dict(discarded)),
         "process": _process(inputs, frames),
         "annotation_quality": {"measured": False, "status": ANNOTATION_NOTE},
+        # the ONP review covers only selected frames (L18)
+        "onp_weapon_overlap": m.onp_weapon_overlap([f for f in labelled if f.selected], boxes,
+                                                   config.onp_overlap_iou),
     }
     gates = evaluate_gates(metrics, config)
     metrics["gates"] = [g.to_dict() for g in gates]
@@ -212,7 +216,8 @@ def build_quality(inputs: QualityInputs, config: QualityConfig,
 
 
 def summary_lines(result: QualityResult) -> list[str]:
-    """Human summary: counts, background share, sufficiency gap, tiny boxes, luma, gates."""
+    """Human summary: counts, background share, sufficiency gap, tiny boxes, luma,
+    integrity, ONP/weapon overlap, gates."""
     mt = result.metrics
     counts = mt["counts"]
     lines = [f"frames {counts['frames']} in {counts['videos']} videos, boxes {counts['boxes']}, "
@@ -232,6 +237,14 @@ def summary_lines(result: QualityResult) -> list[str]:
                  f"{light['overall']['std']}, std between videos "
                  f"{light['between_videos']['all']['std']}")
     lines.append(f"integrity errors: {mt['integrity']['total_errors']}")
+    overlap = mt["onp_weapon_overlap"]
+    head = f"onp/weapon overlap (IoU >= {overlap['iou_threshold']}): "
+    if overlap["applicable"]:
+        splits = ", ".join(f"{s} {n}" for s, n in overlap["per_split"].items())
+        lines.append(f"{head}{overlap['pairs']} pair(s) in {overlap['frames']} frame(s) "
+                     f"({splits})")
+    else:
+        lines.append(f"{head}not applicable (no objeto_no_peligroso boxes)")
     summary = mt["gate_summary"]
     lines.append(f"gates: {summary['passed']} pass, {summary['warnings']} warn, "
                  f"{summary['blocking_failed']} blocking fail")

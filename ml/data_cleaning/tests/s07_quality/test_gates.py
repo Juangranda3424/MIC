@@ -23,6 +23,8 @@ HEALTHY = {
                          for s in ("train", "val", "test")},
     "boxes": {"count": 9, "tiny": {"count": 0, "pct": 0.0}},
     "process": {"flags": {"calibrated": True}, "anonymization": {"done": True}},
+    "onp_weapon_overlap": {"iou_threshold": 0.5, "applicable": True, "pairs": 0, "frames": 0,
+                           "per_split": {"train": 0, "val": 0, "test": 0}},
 }
 
 
@@ -34,7 +36,7 @@ class GatesTest(unittest.TestCase):
     def test_healthy_metrics_pass_every_gate(self):
         result = statuses(HEALTHY)
         self.assertEqual(set(result.values()), {"pass"})
-        self.assertEqual(len(result), 8)
+        self.assertEqual(len(result), 9)
 
     def test_blocking_failures(self):
         metrics = copy.deepcopy(HEALTHY)
@@ -55,14 +57,16 @@ class GatesTest(unittest.TestCase):
         metrics["boxes"]["tiny"]["pct"] = 50.0
         metrics["process"]["flags"]["calibrated"] = False
         metrics["process"]["anonymization"]["done"] = False
+        metrics["onp_weapon_overlap"].update(pairs=1, frames=1,
+                                             per_split={"train": 1, "val": 0, "test": 0})
         result = statuses(metrics)
         for gate in ("background_share", "sufficiency", "tiny_boxes", "flags_calibrated",
-                     "anonymization"):
+                     "anonymization", "onp_weapon_overlap"):
             self.assertEqual(result[gate], "warn", gate)
         results = evaluate_gates(metrics, QualityConfig.from_dict({}))
         self.assertFalse(blocking_failed(results))
         self.assertEqual(gate_summary(results),
-                         {"total": 8, "passed": 3, "warnings": 5, "blocking_failed": 0})
+                         {"total": 9, "passed": 3, "warnings": 6, "blocking_failed": 0})
 
     def test_unknown_flag_calibration_warns(self):
         metrics = copy.deepcopy(HEALTHY)
