@@ -14,7 +14,9 @@ from ml.data_cleaning.s05_import_labels.adapters.voc_reader import find_voc_file
 from ml.data_cleaning.s05_import_labels.application.import_labels import build_meta, import_labels
 from ml.data_cleaning.s05_import_labels.cli import main
 
-from .helpers import INDEX_COLUMNS, MANIFEST_COLUMNS, index_row, read_csv, voc_xml, write_csv
+from .helpers import (
+    INDEX_COLUMNS, MANIFEST_COLUMNS, index_row, onp_review, read_csv, voc_xml, write_csv,
+)
 
 SEG_A = "Cam1-From09-23-00To10-03-25_Segment_0_x264"
 SEG_B = "Cam5-From10-00-00To10-10-00_Segment_1_x264"
@@ -48,7 +50,8 @@ class VocImportTest(unittest.TestCase):
 
     def run_import(self, index, manifest=None):
         return import_labels(index, manifest or self.manifest, self.raw,
-                             load_profile("mock_attack"), read_voc, find_voc_files)
+                             load_profile("mock_attack"), read_voc, find_voc_files,
+                             onp=onp_review(index))
 
     def test_states_classes_and_boxes(self):
         result = self.run_import([hd_row(SEG_A, 1), hd_row(SEG_A, 2), hd_row(SEG_B, 1, "val")])

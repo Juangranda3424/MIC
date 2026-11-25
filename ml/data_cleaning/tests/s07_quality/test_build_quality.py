@@ -103,6 +103,21 @@ class BuildQualityTest(unittest.TestCase):
         self.assertEqual(errors["split_mismatch"], 2)  # both frames of the first video
         self.assertTrue(result.blocking_failed)
 
+    def test_unlabeled_counts_only_selected_frames(self):
+        redundancy = read_table(self.data.redundancy)[1]
+        label_frames = [dict(r) for r in self.data.label_frame_rows]
+        dropped = next(r for r in redundancy if r["redundant"] == "true")
+        dropped["selected"] = "false"
+        kept = next(r for r in label_frames if r["frame_id"] != dropped["frame_id"])
+        for row in label_frames:
+            if row["frame_id"] in (dropped["frame_id"], kept["frame_id"]):
+                row["label_state"] = "unlabeled"
+        result = self.build(label_frame_rows=label_frames, redundancy_rows=redundancy)
+        integrity = result.metrics["integrity"]
+        self.assertEqual(integrity["errors"]["unlabeled_frames"], 1)
+        self.assertEqual(integrity["examples"]["unlabeled_frames"], [kept["frame_id"]])
+        self.assertEqual(result.metrics["counts"]["label_states"]["unlabeled"], 2)
+
     def test_frame_without_label_row(self):
         label_frames = self.data.label_frame_rows[1:]
         errors = self.build(label_frame_rows=label_frames).metrics["integrity"]["errors"]

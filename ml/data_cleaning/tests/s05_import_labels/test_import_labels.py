@@ -10,7 +10,7 @@ from ml.data_cleaning.s05_import_labels.application.import_labels import (
 )
 from ml.data_cleaning.s05_import_labels.domain.errors import ImportLabelsError
 
-from .helpers import FakeReader, document, index_row, manifest_row, profile
+from .helpers import FakeReader, document, index_row, manifest_row, onp_review, profile
 
 ROOT = Path("/raw")
 GUN = "PAH1_C1_P1_V1_HB_1"
@@ -21,7 +21,8 @@ class ImportLabelsTest(unittest.TestCase):
     def run_import(self, index, documents, manifest=None, prof=None):
         manifest = manifest or [manifest_row(GUN), manifest_row(EMPTY_VIDEO, "No_Gun", "sin_objeto")]
         self.reader = FakeReader(documents)
-        return import_labels(index, manifest, ROOT, prof or profile(), self.reader)
+        return import_labels(index, manifest, ROOT, prof or profile(), self.reader,
+                             onp=onp_review(index))
 
     def test_offset_maps_source_frame_to_image_id(self):
         doc = document({1: (640, 480), 13: (640, 480)}, [(13, [10, 20, 30, 40])])
@@ -44,7 +45,8 @@ class ImportLabelsTest(unittest.TestCase):
             "box_id": f"{GUN}_f00000_b00", "frame_id": f"{GUN}_f00000", "video_id": GUN,
             "split": "val", "class_name": "arma_de_fuego", "x_min": "630.12", "y_min": "10.00",
             "width": "9.88", "height": "5.00", "img_width": "640", "img_height": "480",
-            "source_annotation_id": "1", "clipped": "true",
+            "source_annotation_id": "1", "clipped": "true", "box_source": "native",
+            "original_class": "Handgun",
         }])
         self.assertEqual(result.frames[0], {
             "frame_id": f"{GUN}_f00000", "video_id": GUN, "split": "val",
@@ -127,7 +129,8 @@ class ImportLabelsTest(unittest.TestCase):
                                          "label_state", "box_count", "source"])
         self.assertEqual(BOX_COLUMNS, ["box_id", "frame_id", "video_id", "split", "class_name",
                                        "x_min", "y_min", "width", "height", "img_width",
-                                       "img_height", "source_annotation_id", "clipped"])
+                                       "img_height", "source_annotation_id", "clipped",
+                                       "box_source", "original_class"])
 
 
 class SummaryAndMetaTest(unittest.TestCase):
@@ -136,7 +139,8 @@ class SummaryAndMetaTest(unittest.TestCase):
                  index_row(EMPTY_VIDEO, 0, category="sin_objeto")]
         doc = document({1: (640, 480), 13: (640, 480)}, [(13, [-4, 1, 10, 10])])
         manifest = [manifest_row(GUN), manifest_row(EMPTY_VIDEO, "No_Gun", "sin_objeto")]
-        self.result = import_labels(index, manifest, ROOT, profile(), FakeReader({GUN: doc}))
+        self.result = import_labels(index, manifest, ROOT, profile(), FakeReader({GUN: doc}),
+                                    onp=onp_review(index))
 
     def test_summary_lines(self):
         text = "\n".join(summary_lines(self.result))
@@ -152,7 +156,8 @@ class SummaryAndMetaTest(unittest.TestCase):
         self.assertEqual(meta["created_at"], "2026-10-20T00:00:00Z")
         self.assertEqual(meta["labels"]["coordinate_space"], "declared_image_size")
         self.assertEqual(meta["labels"]["frame_id_offset"], 1)
-        self.assertEqual(meta["inputs"], {"kept_frames": 3, "videos": 2, "label_files": 1})
+        self.assertEqual(meta["inputs"], {"kept_frames": 3, "videos": 2, "label_files": 1,
+                                          "onp_review": "onp/v1", "onp_reviewed_frames": 3})
         self.assertEqual(meta["label_states"]["positive"], 1)
         self.assertEqual(meta["classes"], {"arma_de_fuego": 1})
         self.assertEqual(meta["boxes"]["clipped"], 1)

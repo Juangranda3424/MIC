@@ -14,7 +14,10 @@ from ml.data_cleaning.s05_import_labels.application.import_labels import (
 )
 from ml.data_cleaning.s05_import_labels.cli import main
 
-from .helpers import INDEX_COLUMNS, MANIFEST_COLUMNS, coco, index_row, manifest_row, read_csv, write_csv
+from .helpers import (
+    INDEX_COLUMNS, MANIFEST_COLUMNS, coco, index_row, manifest_row, read_csv, write_csv,
+    write_review,
+)
 
 GUN = "PAH1_C1_P1_V1_HB_1"
 NEG = "N1_C1_P1_V1_HB_1"
@@ -34,8 +37,11 @@ class CliTest(unittest.TestCase):
         label.write_text(json.dumps(coco({1: (640, 480), 2: (640, 480)}, [(2, [5, 5, 50, 40])])))
         write_csv(self.manifest, MANIFEST_COLUMNS,
                   [manifest_row(GUN), manifest_row(NEG, "No_Gun", "sin_objeto")])
-        write_csv(self.index, INDEX_COLUMNS,
-                  [index_row(GUN, 0), index_row(GUN, 1), index_row(NEG, 0, category="sin_objeto")])
+        rows = [index_row(GUN, 0), index_row(GUN, 1), index_row(NEG, 0, category="sin_objeto")]
+        write_csv(self.index, INDEX_COLUMNS, rows)
+        self.review = write_review(base / "review" / "v1", rows,
+                                   {f"{NEG}_f00000": [("celular", [10, 10, 20, 20], (640, 480))]},
+                                   pending=(f"{GUN}_f00000",))
 
     def run_cli(self, *extra: str) -> tuple[int, str, str]:
         argv = ["--input", str(self.raw), "--manifest", str(self.manifest), "--index",
@@ -46,19 +52,50 @@ class CliTest(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def test_writes_versioned_outputs(self):
-        code, out, err = self.run_cli()
-        self.assertEqual(code, 0, err)
+        code, out, err = self.run_cli("--reviewed-onp", str(self.review))
+        self.assertEqual((code, err), (0, ""))
         version = self.out / "v1"
         columns, frames = read_csv(version / "frames.csv")
         self.assertEqual(columns, FRAME_COLUMNS)
-        self.assertEqual([r["label_state"] for r in frames], ["empty", "positive", "negative"])
+        self.assertEqual([r["label_state"] for r in frames], ["unlabeled", "positive", "positive"])
         columns, boxes = read_csv(version / "boxes.csv")
         self.assertEqual(columns, BOX_COLUMNS)
-        self.assertEqual(len(boxes), 1)
+        self.assertEqual([(b["frame_id"], b["box_source"], b["original_class"]) for b in boxes],
+                         [(f"{GUN}_f00001", "native", "Handgun"),
+                          (f"{NEG}_f00000", "onp_review", "celular")])
         meta = json.loads((version / "meta.json").read_text())
         self.assertEqual((meta["version"], meta["profile"]), ("v1", "uclm"))
         self.assertTrue(meta["created_at"].endswith("Z"))
-        self.assertIn("positive 1", out)
+        self.assertEqual(meta["inputs"]["onp_review"], str(self.review))
+        self.assertIn("positive 2", out)
+        self.assertIn("onp review", out)
+
+    def test_without_review_every_frame_is_unlabeled(self):
+        code, out, err = self.run_cli()
+        self.assertEqual((code, err), (0, ""))
+        _, frames = read_csv(self.out / "v1" / "frames.csv")
+        self.assertEqual({r["label_state"] for r in frames}, {"unlabeled"})
+        self.assertIn("onp review: none given", out)
+
+    def test_unreadable_review_exit_two_and_nothing_written(self):
+        for case in ("missing", "bad_column"):
+            with self.subTest(case=case):
+                folder = self.review.parent / case
+                if case == "bad_column":
+                    write_csv(folder / "review_status.csv", ["frame_id"], [{"frame_id": "x"}])
+                    write_csv(folder / "reviewed_boxes.csv", ["frame_id"], [])
+                code, _, err = self.run_cli("--reviewed-onp", str(folder))
+                self.assertEqual(code, 2)
+                self.assertIn("ERROR", err)
+                self.assertFalse((self.out / "v1").exists())
+
+    def test_help_documents_reviewed_onp(self):
+        out = StringIO()
+        with redirect_stdout(out), self.assertRaises(SystemExit) as ctx:
+            main(["--help"])
+        self.assertEqual(ctx.exception.code, 0)
+        self.assertIn("--reviewed-onp", out.getvalue())
+        self.assertIn("unlabeled", out.getvalue())
 
     def test_custom_version_and_overwrite_guard(self):
         self.assertEqual(self.run_cli("--version", "v2")[0], 0)

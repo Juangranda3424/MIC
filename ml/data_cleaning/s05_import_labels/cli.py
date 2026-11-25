@@ -6,9 +6,15 @@ block; UCLM: COCO ``label.json``) is looked up at image id
 VOC, ``location: beside_image``) each frame reads the xml beside its image. Class names map to unified categories
 through the profile category map; boxes are scaled to the frame size when the
 profile says so (``coordinate_space``), clipped to the frame and dropped when
-their area is below 1 px. No-label videos are ``negative`` (category
-``sin_objeto``) or ``unlabeled`` (any other category: label by hand); a frame
-without its VOC xml is ``missing_in_labels``.
+their area is below 1 px; a frame without its VOC xml is ``missing_in_labels``.
+
+The reviewed non-dangerous object (ONP) labels of ``s05r_review import``
+(``--reviewed-onp``) are the second source: a frame is background (``empty``,
+or ``negative`` for a ``sin_objeto`` video) only when its ONP review is
+confirmed. Without ``--reviewed-onp`` every frame is ``unlabeled`` (there is
+no weapon-only mode); weapon videos without a label file stay ``unlabeled``.
+Each box row records ``box_source`` (``native`` | ``onp_review``) and
+``original_class``.
 
 Outputs go to ``<output-dir>/<version>/``: ``frames.csv``, ``boxes.csv`` and
 ``meta.json``. An existing version is never replaced without ``--overwrite``;
@@ -18,12 +24,13 @@ Exit codes: 0 ok; 1 label errors (frames missing in their label file, box
 classes that do not map to a category that takes boxes; the outputs are still
 written and list them); 2 unreadable or invalid inputs (missing file or
 column, invalid label file or profile, profile without labels, unsafe or
-existing output version).
+existing output version, unreadable or invalid ONP review).
 
 Usage:
     python -m ml.data_cleaning.s05_import_labels --input <raw dataset root> \\
         [--profile uclm] [--manifest ml/datasets/interim/manifest.csv] \\
         [--index ml/datasets/interim/frames_index.csv] \\
+        [--reviewed-onp ml/datasets/review/onp/<version>] \\
         [--output-dir ml/datasets/labels] [--version v1] [--overwrite]
 """
 
@@ -38,6 +45,7 @@ from pathlib import Path
 from ..common.csv_io import read_rows
 from ..common.profile import load_profile
 from .adapters.coco_reader import read_coco
+from .adapters.onp_review_reader import read_onp_review
 from .adapters.output_store import version_dir, write_version
 from .adapters.voc_reader import find_voc_files, read_voc
 from .application.import_labels import (
@@ -66,6 +74,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="Profile name in ml/data_cleaning/profiles or path to a .json.")
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     parser.add_argument("--index", type=Path, default=DEFAULT_INDEX)
+    parser.add_argument("--reviewed-onp", type=Path, default=None,
+                        help="s05r_review import version folder (review_status.csv, "
+                             "reviewed_boxes.csv). Without it every frame is unlabeled.")
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     parser.add_argument("--version", default="v1")
     parser.add_argument("--overwrite", action="store_true",
@@ -87,7 +98,9 @@ def main(argv: list[str] | None = None, reader: LabelReader | None = None) -> in
         index = read_rows(args.index, INDEX_COLUMNS, "frames index")
         if profile.labels is not None and reader is None:
             reader = READERS[profile.labels.format]
-        result = import_labels(index, manifest, args.input, profile, reader, find_voc_files)
+        onp = None if args.reviewed_onp is None else read_onp_review(args.reviewed_onp)
+        result = import_labels(index, manifest, args.input, profile, reader, find_voc_files,
+                               onp)
     except (OSError, ValueError) as exc:  # ImportLabelsError and JSON errors are ValueErrors
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
