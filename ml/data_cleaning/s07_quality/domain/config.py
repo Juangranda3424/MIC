@@ -21,6 +21,7 @@ GATE_PARAMS: dict[str, dict] = {
     "tiny_boxes": {"max_pct": 20.0},
     "flags_calibrated": {},
     "anonymization": {},
+    "onp_weapon_overlap": {},
 }
 GATE_IDS = tuple(GATE_PARAMS)
 
@@ -36,12 +37,15 @@ _DEFAULT_GATES = (
     ("tiny_boxes", WARNING, "Share of tiny boxes at the training size under the limit."),
     ("flags_calibrated", WARNING, "Extract flag thresholds are calibrated (not null)."),
     ("anonymization", WARNING, "Faces are anonymized (stage 3)."),
+    ("onp_weapon_overlap", WARNING, "No objeto_no_peligroso box overlaps a weapon box of the "
+                                    "same frame at or above the IoU threshold."),
 )
 _SECTIONS = {
     "sufficiency": ("min_images_per_class", "min_instances_per_class"),
     "background_share": ("min_pct", "max_pct"),
     "tiny_box": ("min_side_px", "imgsz", "max_relative_area"),
     "edge_density": ("gradient_threshold", "max_side"),
+    "onp_overlap": ("iou_threshold",),
 }
 
 
@@ -69,7 +73,8 @@ class QualityConfig:
     after letterboxing the frame to ``tiny_imgsz`` (None = frame pixels), or a
     relative area under ``tiny_max_relative_area`` when set. Edge density
     counts pixels whose gradient magnitude exceeds ``edge_gradient_threshold``
-    (0..255 gray) on the frame downscaled to ``edge_max_side``.
+    (0..255 gray) on the frame downscaled to ``edge_max_side``. An ONP box and a
+    weapon box of the same frame overlap when their IoU is >= ``onp_overlap_iou``.
     """
 
     min_images_per_class: int = 1500
@@ -81,6 +86,7 @@ class QualityConfig:
     tiny_max_relative_area: float | None = None
     edge_gradient_threshold: float = 40.0
     edge_max_side: int = 320
+    onp_overlap_iou: float = 0.5
     gates: tuple[GateSpec, ...] = field(default_factory=_default_gates)
 
     @classmethod
@@ -113,6 +119,7 @@ class QualityConfig:
                                            nullable=True),
             "edge_gradient_threshold": _num(edge, "gradient_threshold", 40.0, 0.0, 1000.0),
             "edge_max_side": _int(edge, "max_side", 320, 16),
+            "onp_overlap_iou": _fraction(sections["onp_overlap"], "iou_threshold", 0.5),
         }
         if values["background_min_pct"] > values["background_max_pct"]:
             raise QualityError("config 'background_share': min_pct must be <= max_pct")
@@ -131,6 +138,7 @@ class QualityConfig:
                          "max_relative_area": self.tiny_max_relative_area},
             "edge_density": {"gradient_threshold": self.edge_gradient_threshold,
                              "max_side": self.edge_max_side},
+            "onp_overlap": {"iou_threshold": self.onp_overlap_iou},
             "gates": [{"id": g.id, "description": g.description, "severity": g.severity,
                        **g.params} for g in self.gates],
         }
@@ -180,6 +188,14 @@ def _int(data: Mapping, key: str, default, low: int, nullable: bool = False):
     if isinstance(value, bool) or not isinstance(value, int) or value < low:
         raise QualityError(f"config: '{key}' must be an integer >= {low}, got {value!r}")
     return value
+
+
+def _fraction(data: Mapping, key: str, default: float) -> float:
+    """Return ``data[key]`` as a float in ``(0, 1]`` (booleans rejected)."""
+    value = data.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= 1:
+        raise QualityError(f"config: '{key}' must be a number in (0, 1], got {value!r}")
+    return float(value)
 
 
 def _num(data: Mapping, key: str, default, low: float, high: float, nullable: bool = False):
