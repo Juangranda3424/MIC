@@ -5,7 +5,8 @@ from __future__ import annotations
 import unittest
 
 from ml.data_cleaning.common.onp_objects import (
-    COCO, ONP_OBJECTS, YOLOE, object_for_query, objects_for_detector, onp_object,
+    COCO, DETECTORS, ONP_OBJECTS, SAM3, YOLOE, object_for_query, objects_for_detector,
+    onp_object,
 )
 
 # PROC-01 table: object, confused with, pre-annotation detector.
@@ -57,6 +58,11 @@ class OnpObjectsTest(unittest.TestCase):
     def test_unknown_detector(self):
         with self.assertRaises(ValueError):
             objects_for_detector("sam3")
+
+    def test_sam3_is_a_config_fallback_not_a_catalog_detector(self):
+        self.assertEqual(SAM3, "sam3")
+        self.assertEqual(DETECTORS, (COCO, YOLOE))
+        self.assertNotIn(SAM3, {o.detector for o in ONP_OBJECTS})
 
 
 if __name__ == "__main__":

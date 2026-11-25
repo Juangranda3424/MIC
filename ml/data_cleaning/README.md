@@ -60,6 +60,7 @@ ml/data_cleaning/
 ├── s05r_review/         stage 5r: proposals ↔ CVAT review batches, reviewed boxes and review status
 ├── s05_import_labels/   stage 5 (import half): existing label files → per-frame labels and boxes
 ├── s06_onp_inventory/   stage 6: reviewed non-dangerous objects per object x split x dataset, gaps to record
+├── s06b_detector_recall/ stage 6b: detector recall per object on the reviewed sample, SAM 3 fallback list
 ├── s07_quality/         stage 7: quality metrics, gates and HTML report before training
 ├── s08_materialize/     stage 8: train/val/test (Ultralytics layout) with leakage checks
 ├── s08b_merge/          stage 8b: merge several s08 datasets (hardlinks) with combined leakage checks
@@ -93,6 +94,7 @@ License and consent are not tracked per video: they are stated only in the final
 | `s05r_review/` (stage 5r) | Exchange the s05a proposals with CVAT for the mandatory human review (S5): `export` splits one proposal version into CVAT review batches (flat images + COCO 1.0 `instances_default.json`, `labels.json`, `batches.csv`), `import` turns the CVAT COCO exports of reviewed batches into `reviewed_boxes.csv` and a per-frame `review_status.csv`, read by `s05_import_labels --reviewed-onp`. `run/` runs `export` and pauses for the review; `import` is run by hand (it needs the CVAT zips). |
 | `s05_import_labels/` (stage 5, import half) | Read the dataset's own label files (UCLM: COCO `label.json` beside each video) for every kept frame and write a versioned label table: `frames.csv` (label state per frame), `boxes.csv` (boxes in frame pixels, unified class) and `meta.json`. Pseudo-labelling / tracking (stage 5b) needs a trained model and is not built. |
 | `s06_onp_inventory/` (stage 6) | Count the reviewed `objeto_no_peligroso` boxes of one or more label versions per object of `common/onp_objects.py`, split and dataset (every object listed, zeros included) and report the cells below the per-split minimum as gaps, so the own recordings (`recording_plan/`) complement the public datasets. Writes `inventory.csv`, `gaps.csv`, `meta.json`. Cross-dataset and read-only: not run by `run/`. |
+| `s06b_detector_recall/` (stage 6b) | Measure the recall of one pre-annotation detector (default `yoloe`) per object on the reviewed sample (first 50 reviewed frames holding the object, IoU >= 0.5 one-to-one matching) and decide `sam3_fallback` below 50 % (D4), `ok`, or `insufficient_sample`; prints the objects to route to SAM 3 in the s05a config. |
 | `s07_quality/` (stage 7) | Quality report before training: coverage per split / camera / location / subject, class sufficiency vs Ultralytics guidance, background share, box area, tiny boxes and centre heatmaps, lighting spread, optional background complexity, integrity and process status. Writes `metrics.json` + a self-contained `quality_report.html`; stops (exit 1) when a blocking gate in `config/quality_gates.json` fails. |
 | `s08_materialize/` (stage 8) | Build `images/{train,val,test}` and `labels/{train,val,test}` from the split assignment (kept, selected, labelled frames only; YOLO labels with the `common/categories.py` class order; hardlinks by default) plus `materialized_index.csv`, and check leakage: video/location in one split and no identical file across splits (blocking), subject/camera across splits and cross-split pHash near-duplicates (warning), every class in every split (blocking). `--check-only` checks without writing. |
 | `s08b_merge/` (stage 8b) | Merge several finished `s08_materialize` outputs (each keeps its own curation and split) into one tree of hardlinks, with a `dataset` column in `materialized_index.csv`; refuses unfinished or failed inputs, different classes, `frame_id` / file-name collisions and a failed combined leakage check. Not run by `run/`: run it by hand after each source's s08, then `s10_export`. |
@@ -287,11 +289,19 @@ Config (`s05a_preannotate/config/preannotate_config.json`), every key required, 
 | `confidence` | number, 0 < c < 1: passed to the model and applied to every detection |
 | `imgsz` | positive integer, inference size |
 | `device` | ultralytics device string (`"cpu"`, `"0"`) or `null` for its default |
-| `detectors` | non-empty object with `coco` and/or `yoloe`, each exactly `{"weights": "<file or model name>"}` |
+| `detectors` | non-empty object with `coco`, `yoloe` and/or `sam3`; `coco` and `yoloe` exactly `{"weights": "<file or model name>"}`, `sam3` exactly `{"weights": "<path to sam3.pt>", "objects": [...]}` |
+
+SAM 3 fallback (S4, T7a): the optional `sam3` entry routes YOLOE objects to SAM 3 with the same text query. `objects` is a non-empty list of unique object keys whose catalog detector is `yoloe` (from `s06b_detector_recall`'s `sam3 objects:` line); they are removed from the YOLOE prompts, and a YOLOE entry left without objects is rejected (configure only `sam3`). Proposals carry detector `sam3` and the object's query; `meta.json` records its weights, `weights_sha256`, queries and that `imgsz` is not passed (SAM 3 uses its own square input). `sam3.pt` is **not downloaded by ultralytics**: obtain it by hand and give its path; a missing file exits 2 before any frame is processed. The shipped config has no `sam3` entry.
+
+```json
+{"confidence": 0.25, "imgsz": 640, "device": null,
+ "detectors": {"coco": {"weights": "yolo26l.pt"}, "yoloe": {"weights": "yoloe-26l-seg.pt"},
+               "sam3": {"weights": "ml/models/sam3.pt", "objects": ["escoba", "tripode"]}}}
+```
 
 The weights, `confidence` and `imgsz` defaults are an open decision (D5 in `odd/tasks/onp-preannotation.md`): confirm them before a real run. A bare model name is downloaded by ultralytics; its `weights_sha256` is recorded once the checkpoint is a local file.
 
-Runtime: `ultralytics` (with `torch`) is optional and imported only by `adapters/ultralytics_detectors.py`; every other stage and the tests run without it. `ml/.venv` (the training environment) already has it (8.4.189), so a real run is `ml/.venv/bin/python -m ml.data_cleaning.s05a_preannotate ...` from the repository root; with a Python that lacks it the stage exits 2 with that hint. Weights given by name (`yolo26l.pt`) are downloaded by ultralytics on first use; YOLOE also downloads its text encoder on the first `set_classes`, so the first run needs network. SAM 3 fallback for objects YOLOE misses is not built (T7).
+Runtime: `ultralytics` (with `torch`) is optional and imported only by `adapters/ultralytics_detectors.py`; every other stage and the tests run without it. `ml/.venv` (the training environment) already has it (8.4.189), so a real run is `ml/.venv/bin/python -m ml.data_cleaning.s05a_preannotate ...` from the repository root; with a Python that lacks it the stage exits 2 with that hint. Weights given by name (`yolo26l.pt`) are downloaded by ultralytics on first use; YOLOE also downloads its text encoder on the first `set_classes`, so the first run needs network. SAM 3 (`sam3` entry) is loaded through `ultralytics.models.sam.SAM3SemanticPredictor`; the adapter decodes each frame itself, because ultralytics only warns on an unreadable path and would reuse the previous frame.
 
 | Path | Layer / responsibility |
 |---|---|
@@ -430,6 +440,23 @@ Exit codes: 0 inventory written (gaps are information for the recordings, not a 
 | `cli.py`, `__main__.py` | Argument parsing and exit codes only. |
 
 Tests under `tests/s06_onp_inventory/`.
+
+### `s06b_detector_recall/` (stage 6b: detector recall and SAM 3 fallback list)
+
+Run: `python -m ml.data_cleaning.s06b_detector_recall --proposals ml/datasets/preannotations/v1 --reviewed <s05r_review import version> [--detector yoloe] [--sample-size 50] [--threshold 0.5] [--iou 0.5] [--output-dir ml/datasets/preannotations/recall] [--version v1] [--overwrite]`
+
+Inputs: an `s05a_preannotate` version (`proposals.csv`, `frames.csv`) and the `s05r_review import` version of the same frames (`reviewed_boxes.csv`, `review_status.csv`).
+
+Rules (S4, D4, L32):
+- Objects: the catalog objects of `--detector` (`coco` or `yoloe`), in catalog order.
+- Sample of an object: the first `--sample-size` frames in `review_status.csv` order that are reviewed, hold at least one reviewed box of the object and are `ok` in the s05a `frames.csv`.
+- Instances: the reviewed boxes of the object in its sample. Detected: greedy one-to-one matching (highest IoU first) with proposals of the same frame, object and detector, IoU >= `--iou`. Recall = detected / instances.
+- Decision: `insufficient_sample` when the sample is smaller than `--sample-size` (takes precedence), else `sam3_fallback` when recall < `--threshold`, else `ok` (equal is ok).
+- A frame whose proposal or reviewed image size differs from the s05a frame size is an error (exit 2), never rescaled.
+
+Outputs in `<output-dir>/<version>/`: `recall.csv` (`object, query, detector, sample_frames, instances, detected, recall, threshold, decision`; recall 4 decimals, empty with no instances) and `meta.json` (inputs, parameters, `created_at`, counts, sample frame ids, `sam3_objects`). Stdout: one line per object and, last, `sam3 objects: ["..."]` (or `none`) ready for the s05a `sam3` entry. Exit codes: 0 written; 2 invalid argument, missing file or column, malformed row, size mismatch, unsafe or existing version without `--overwrite` (nothing written).
+
+Tests under `tests/s06b_detector_recall/`.
 
 ### `s07_quality/` (stage 7: quality report and gates)
 

@@ -3,7 +3,8 @@
 Only frames with status ``kept`` in frames_index.csv take part, in index order;
 with a redundancy index only rows with ``selected == true``. Every configured
 detector runs on every frame; each detection is remapped to its object
-(``common/onp_objects.py``), filtered by confidence and clipped to the frame
+(``common/onp_objects.py``; YOLOE objects routed to SAM 3 by the config belong
+to ``sam3`` only), filtered by confidence and clipped to the frame
 (``domain/proposals.py``). A frame a detector cannot read is ``unreadable``:
 it gets no proposals and is reported, and the run goes on.
 
@@ -61,7 +62,8 @@ def preannotate(index_rows: list[dict], frames_dir: Path, detectors: list[Detect
         index_rows: frames_index.csv rows (INDEX_COLUMNS required).
         frames_dir: Root that ``rel_path`` is relative to.
         detectors: Detectors in run order; inject fakes in tests.
-        config: Minimum confidence (the other settings belong to the detectors).
+        config: Minimum confidence and the objects of every detector (the
+            other settings belong to the detectors).
         redundancy_rows: redundancy_index.csv rows (REDUNDANCY_COLUMNS), or None
             to use every kept frame.
         limit: Process only the first ``limit`` selected frames (None = all).
@@ -80,6 +82,7 @@ def preannotate(index_rows: list[dict], frames_dir: Path, detectors: list[Detect
     if limit is not None:
         frames = frames[:limit]
     sizes = _frame_sizes(frames)
+    objects = {d.name: config.objects(d.name) for d in detectors}
     for number, row in enumerate(frames, start=1):
         width, height = sizes[row["frame_id"]]
         proposals, status = [], OK
@@ -87,7 +90,7 @@ def preannotate(index_rows: list[dict], frames_dir: Path, detectors: list[Detect
             for detector in detectors:
                 for detection in detector.detect(frames_dir / row["rel_path"]):
                     proposal = to_proposal(detector.name, detection, width, height,
-                                           config.confidence)
+                                           config.confidence, objects[detector.name])
                     if proposal is not None:
                         proposals.append(proposal)
                     elif detection.confidence < config.confidence:
