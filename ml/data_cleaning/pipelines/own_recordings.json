@@ -1,11 +1,13 @@
 {
   "name": "own_recordings",
-  "description": "Team recordings. Edit raw_input first. The split config (s00_split) is UCLM's: give this dataset its own groups with extra_args s00_split [\"--config\", \"<path>\"]. The profile has no labels yet, so s05_import_labels stops until labels exist.",
+  "description": "Team recordings named per recording_plan/shot_list.csv. Own data_root (ml/datasets/own_recordings) so its interim, labels, reports and runs never overwrite UCLM outputs. Split by location (P001 train, P002 val, P003 test) with the split config in extra_args; freeze its test set after the first run. The profile has no native labels: weapons are labelled in the CVAT review, and the run pauses for it like for every dataset. Edit raw_input or pass --raw-input DIR. Run from the repository root: the split config path in extra_args is relative to it.",
   "profile": "own_recordings",
   "raw_input": "EDIT_ME/path/to/own/recordings",
-  "data_root": "ml/datasets",
+  "data_root": "ml/datasets/own_recordings",
   "labels_version": "v1",
   "dataset_name": "own_recordings_v1",
   "card_config": "own_recordings",
-  "extra_args": {}
+  "extra_args": {
+    "s00_split": ["--config", "ml/data_cleaning/s00_split/config/split_groups_own_recordings.json"]
+  }
 }

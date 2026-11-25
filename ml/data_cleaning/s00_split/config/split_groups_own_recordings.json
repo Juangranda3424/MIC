@@ -1,0 +1,15 @@
+{
+  "group_key": "location_id",
+  "groups": {
+    "train": [
+      "P001"
+    ],
+    "val": [
+      "P002"
+    ],
+    "test": [
+      "P003"
+    ]
+  },
+  "frozen_test": null
+}
