@@ -4,6 +4,11 @@ A pipeline file (``ml/data_cleaning/pipelines/<name>.json``) names one dataset
 run: its profile, raw videos, data root, labels version, dataset name and card
 config. Every stage path is derived from ``data_root`` with the same layout the
 stages use by default, so ``data_root = ml/datasets`` reproduces today's tree.
+
+The optional key ``onp_review`` names the ``s05r_review import`` version folder
+of the human-reviewed ONP labels: with it ``s05a_preannotate`` and
+``s05r_review`` are skipped and ``s05_import_labels`` gets ``--reviewed-onp``;
+without it the run pauses for the review before ``s05_import_labels``.
 """
 
 from __future__ import annotations
@@ -29,6 +34,8 @@ STAGES = (
     "s00_split",
     "s01_extract",
     "s02_redundancy",
+    "s05a_preannotate",
+    "s05r_review",
     "s05_import_labels",
     "s07_quality",
     "s08_materialize",
@@ -56,10 +63,16 @@ NOT_BUILT_AFTER = {
 }
 
 # Stages whose CLI accepts --overwrite (the others replace their outputs on every run).
-OVERWRITE_STAGES = frozenset({"s01_extract", "s05_import_labels", "s08_materialize"})
+OVERWRITE_STAGES = frozenset({"s01_extract", "s05a_preannotate", "s05r_review",
+                              "s05_import_labels", "s08_materialize"})
+
+# ONP proposal stages: skipped when the pipeline gives ``onp_review``.
+ONP_STAGES = ("s05a_preannotate", "s05r_review")
+# First stage that needs the reviewed ONP labels; the run pauses before it without them.
+REVIEW_CONSUMER = "s05_import_labels"
 
 _REQUIRED = ("name", "profile", "raw_input", "labels_version", "dataset_name", "card_config")
-_OPTIONAL = ("description", "data_root", "extra_args")
+_OPTIONAL = ("description", "data_root", "extra_args", "onp_review")
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
@@ -126,6 +139,7 @@ class PipelineConfig:
     extra_args: dict[str, tuple[str, ...]] = field(default_factory=dict)
     description: str = ""
     source: Path | None = None
+    onp_review: Path | None = None
 
     @classmethod
     def from_dict(cls, data, source: Path | None = None) -> PipelineConfig:
@@ -151,6 +165,7 @@ class PipelineConfig:
         data_root = data.get("data_root", DEFAULT_DATA_ROOT)
         if not isinstance(data_root, str) or not data_root.strip():
             raise ValueError("'data_root' must be a non-empty string")
+        onp_review = _text(data, "onp_review") if "onp_review" in data else None
         return cls(
             name=_safe_name(data, "name"),
             profile=str(_resolve(profile)) if _is_path(profile) else profile,
@@ -162,6 +177,7 @@ class PipelineConfig:
             extra_args=_extra_args(data.get("extra_args")),
             description=description,
             source=source,
+            onp_review=_resolve(onp_review) if onp_review else None,
         )
 
 
@@ -208,6 +224,12 @@ class PipelinePaths:
     reports_dir: Path
     processed: Path
     runs_dir: Path
+    preannotations_root: Path
+    proposals_dir: Path
+    review_cvat_root: Path
+    review_cvat_dir: Path
+    review_onp_root: Path
+    review_onp_dir: Path
 
 
 def derive_paths(data_root: Path, labels_version: str, dataset_name: str) -> PipelinePaths:
@@ -225,6 +247,12 @@ def derive_paths(data_root: Path, labels_version: str, dataset_name: str) -> Pip
         reports_dir=data_root / "reports" / labels_version,
         processed=data_root / "processed" / dataset_name,
         runs_dir=data_root / "runs",
+        preannotations_root=data_root / "preannotations",
+        proposals_dir=data_root / "preannotations" / labels_version,
+        review_cvat_root=data_root / "review" / "cvat",
+        review_cvat_dir=data_root / "review" / "cvat" / labels_version,
+        review_onp_root=data_root / "review" / "onp",
+        review_onp_dir=data_root / "review" / "onp" / labels_version,
     )
 
 
@@ -261,6 +289,11 @@ def build_argv(stage: str, config: PipelineConfig, paths: PipelinePaths,
                         "--profile", config.profile],
         "s02_redundancy": ["--index", p.index, "--frames-dir", p.frames_dir,
                            "--output", p.redundancy],
+        "s05a_preannotate": ["--index", p.index, "--frames-dir", p.frames_dir,
+                             "--output-dir", p.preannotations_root,
+                             "--version", config.labels_version],
+        "s05r_review": ["export", "--proposals", p.proposals_dir, "--frames-dir", p.frames_dir,
+                        "--output-dir", p.review_cvat_root, "--version", config.labels_version],
         "s05_import_labels": ["--input", raw, "--profile", config.profile,
                               "--manifest", p.manifest, "--index", p.index,
                               "--output-dir", p.labels_root, "--version", config.labels_version],
@@ -279,6 +312,11 @@ def build_argv(stage: str, config: PipelineConfig, paths: PipelinePaths,
     # s02 reads <interim>/event_windows.csv only when it exists (same rule as its default).
     if stage == "s02_redundancy" and p.event_windows.is_file():
         base += ["--event-windows", p.event_windows]
+    # s05a keeps only selected frames when the redundancy index exists.
+    if stage == "s05a_preannotate" and p.redundancy.is_file():
+        base[4:4] = ["--redundancy", p.redundancy]
+    if stage == "s05_import_labels" and config.onp_review is not None:
+        base += ["--reviewed-onp", config.onp_review]
     if overwrite and stage in OVERWRITE_STAGES:
         base.append("--overwrite")
     return [str(arg) for arg in base] + list(config.extra_args.get(stage, ()))

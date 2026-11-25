@@ -7,6 +7,11 @@ A merged dataset (``leakage_report.json`` with ``"mode": "merge"``, written by
 ``s08b_merge``) is documented per source: processing is the ``s08b_merge`` row,
 reproduce runs each source pipeline then the merge, and ``export_meta.json``
 gains a ``datasets`` block. Without that mode nothing changes.
+
+A single dataset whose labels went through the ONP review (labels meta
+``inputs.onp_review``) gets ``s05a_preannotate`` and ``s05r_review`` processing
+rows (models, weights sha256, prompts, class filter, confidence; review
+counts) and their reproduce commands; labels without it get a card warning.
 """
 
 from __future__ import annotations
@@ -14,6 +19,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 
 from ..domain.card import CardInputs, render_card
 from ..domain.card_config import CardConfig
@@ -45,6 +51,21 @@ class ConfigFile:
 
 
 @dataclass(frozen=True)
+class OnpProvenance:
+    """The ONP review chain of the labels: s05a, s05r export and s05r import metas.
+
+    The ``*_dir`` fields are the displayed version folders of each meta.
+    """
+
+    preannotate: dict
+    preannotate_dir: str
+    export: dict
+    export_dir: str
+    review: dict
+    review_dir: str
+
+
+@dataclass(frozen=True)
 class ExportContext:
     """Everything read from disk that the export documents."""
 
@@ -67,6 +88,8 @@ class ExportContext:
     # Per-source ``--quality-dir NAME=DIR``: {name: metrics.json} and {name: displayed DIR}.
     quality_by_source: dict[str, dict] | None = None
     quality_dirs: dict[str, str] | None = None
+    # Single datasets whose labels meta records ``inputs.onp_review``: its provenance chain.
+    onp: OnpProvenance | None = None
 
 
 def is_merged(leakage: dict | None) -> bool:
@@ -99,6 +122,55 @@ def _profile(ctx: ExportContext) -> str | None:
     return (ctx.labels_meta or {}).get("profile")
 
 
+def missing_onp_review(ctx: ExportContext) -> bool:
+    """True when a single dataset's labels meta was given and records no ONP review (D2)."""
+    return (ctx.labels_meta is not None and not is_merged(ctx.leakage)
+            and not (ctx.labels_meta.get("inputs") or {}).get("onp_review"))
+
+
+def _items(values) -> str:
+    return "none" if values is None else "[" + ", ".join(str(v) for v in values) + "]"
+
+
+def _detector_text(info: dict) -> str:
+    sha = (info.get("weights_sha256") or "unknown")[:12]
+    return (f"{info.get('detector')}: weights {info.get('weights')} sha256 {sha}, "
+            f"ultralytics {info.get('ultralytics')}, prompts {_items(info.get('queries'))}, "
+            f"class filter {_items(info.get('classes'))}")
+
+
+def _onp_parameters(onp: OnpProvenance) -> dict[str, str]:
+    """Key parameters of the s05a and s05r rows (S10)."""
+    config = onp.preannotate.get("config") or {}
+    detectors = "; ".join(_detector_text(d) for d in onp.preannotate.get("detectors") or [])
+    export_counts = onp.export.get("counts") or {}
+    counts = onp.review.get("counts") or {}
+    return {
+        "s05a_preannotate": (f"version {onp.preannotate.get('version')}, confidence "
+                             f"{config.get('confidence')}, imgsz {config.get('imgsz')}"
+                             + (f"; {detectors}" if detectors else "")),
+        "s05r_review": (f"export {onp.export.get('version')}: batch size "
+                        f"{onp.export.get('batch_size')}, batches {export_counts.get('batches')}; "
+                        f"import {onp.review.get('version')}: imported batches "
+                        f"{len(counts.get('batches') or {})}, reviewed frames "
+                        f"{counts.get('reviewed_frames')}, pending frames "
+                        f"{counts.get('pending_frames')}, boxes {counts.get('boxes')}"),
+    }
+
+
+def _labels_parameters(labels: dict) -> str:
+    spec = labels.get("labels") or {}
+    text = (f"version {labels.get('version')}, profile {labels.get('profile')}, format "
+            f"{spec.get('format')}, frame_id_offset {spec.get('frame_id_offset')}")
+    inputs = labels.get("inputs") or {}
+    if inputs.get("onp_review"):
+        text += f", onp reviewed frames {inputs.get('onp_reviewed_frames')}"
+    by_source = (labels.get("boxes") or {}).get("by_source")
+    if by_source:
+        text += f", boxes by source {', '.join(f'{k} {v}' for k, v in by_source.items())}"
+    return text
+
+
 def _parameters(ctx: ExportContext) -> dict[str, str]:
     """Key parameters per stage, from whatever reports were given."""
     quality = ctx.quality or {}
@@ -119,10 +191,9 @@ def _parameters(ctx: ExportContext) -> dict[str, str]:
                                     f"applied {str(redundancy.get('applied')).lower()}, "
                                     f"redundant {redundancy.get('redundant')}")
     if labels:
-        spec = labels.get("labels") or {}
-        params["s05_import_labels"] = (f"version {labels.get('version')}, profile "
-                                       f"{labels.get('profile')}, format {spec.get('format')}, "
-                                       f"frame_id_offset {spec.get('frame_id_offset')}")
+        params["s05_import_labels"] = _labels_parameters(labels)
+    if ctx.onp is not None:
+        params.update(_onp_parameters(ctx.onp))
     if tiny:
         params["s07_quality"] = (f"tiny box: side < {tiny.get('min_side_px')} px "
                                  f"at imgsz {tiny.get('imgsz')}")
@@ -182,6 +253,32 @@ def _merge_reproduce(ctx: ExportContext) -> list[str]:
     ]
 
 
+def _onp_reproduce(onp: OnpProvenance) -> list[str]:
+    """s05a and s05r export as recorded; s05r import needs the reviewed CVAT zips."""
+    inputs = onp.preannotate.get("inputs") or {}
+    options = "".join(f" --{flag} {inputs[key]}" for flag, key in
+                      (("index", "index"), ("frames-dir", "frames_dir"),
+                       ("redundancy", "redundancy"), ("limit", "limit"))
+                      if inputs.get(key) is not None)
+    frames = (f" --frames-dir {onp.export['frames_dir']}" if onp.export.get("frames_dir")
+              else "")
+    return [
+        f"python -m ml.data_cleaning.s05a_preannotate{options} --output-dir "
+        f"{_parent(onp.preannotate_dir)} --version {onp.preannotate.get('version')}",
+        f"python -m ml.data_cleaning.s05r_review export --proposals {onp.preannotate_dir}"
+        f"{frames} --output-dir {_parent(onp.export_dir)} --batch-size "
+        f"{onp.export.get('batch_size')} --version {onp.export.get('version')}",
+        f"python -m ml.data_cleaning.s05r_review import --batches {onp.export_dir} "
+        f"--cvat-export <CVAT export zip of each reviewed batch> --output-dir "
+        f"{_parent(onp.review_dir)} --version {onp.review.get('version')}",
+    ]
+
+
+def _parent(folder: str) -> str:
+    """The output dir of a displayed version folder."""
+    return PurePosixPath(folder).parent.as_posix()
+
+
 def reproduce_commands(ctx: ExportContext) -> list[str]:
     """Commands that rebuild this dataset (inputs as recorded by the stage reports)."""
     if is_merged(ctx.leakage):
@@ -191,14 +288,17 @@ def reproduce_commands(ctx: ExportContext) -> list[str]:
     labels_version = (ctx.labels_meta or {}).get("version", ctx.version)
     redundancy = f" --redundancy {inputs['redundancy']}" if inputs.get("redundancy") else ""
     labels_dir = inputs.get("labels_dir", f"ml/datasets/labels/{labels_version}")
+    onp = ctx.onp
+    reviewed = f" --reviewed-onp {onp.review_dir}" if onp is not None else ""
     return [
         f"python -m ml.data_cleaning.s00_register --input <raw videos root> "
         f"--output ml/datasets/interim/manifest.csv --profile {profile}",
         "python -m ml.data_cleaning.s00_split",
         "python -m ml.data_cleaning.s01_extract --input <raw videos root>",
         "python -m ml.data_cleaning.s02_redundancy",
+        *(_onp_reproduce(onp) if onp is not None else []),
         f"python -m ml.data_cleaning.s05_import_labels --input <raw videos root> "
-        f"--profile {profile} --version {labels_version}",
+        f"--profile {profile} --version {labels_version}{reviewed}",
         f"python -m ml.data_cleaning.s07_quality --labels-dir {labels_dir}{redundancy}",
         f"python -m ml.data_cleaning.s08_materialize --labels-dir {labels_dir}{redundancy} "
         f"--output {ctx.dataset_display}",
@@ -278,7 +378,9 @@ def render_outputs(ctx: ExportContext, digests: dict[str, str] | None) -> tuple[
         git_commit=ctx.git_commit, profile=_profile(ctx), classes=ctx.classes, counts=counts,
         capture=capture, processing=processing_steps(ctx), quality=_quality_summary(ctx.quality),
         leakage=ctx.leakage, reproduce=reproduce_commands(ctx), sources=entries,
-        quality_per_source=ctx.quality_by_source is not None))
+        quality_per_source=ctx.quality_by_source is not None,
+        no_onp_review=(str((ctx.labels_meta or {}).get("version")) if missing_onp_review(ctx)
+                       else None)))
     files = {DATA_YAML: render_data_yaml(ctx.classes), CARD: card}
     if digests is not None:
         files[CHECKSUMS] = render_checksums(digests)

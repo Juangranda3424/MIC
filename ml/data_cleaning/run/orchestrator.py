@@ -3,6 +3,12 @@
 Each stage is called through its ``main(argv)``; nothing about a stage's
 behaviour changes. Human checkpoints (flag calibration after extract, the
 over-pruning review after redundancy) are printed as reminders, never run.
+
+The ONP review is the one checkpoint that stops the run: without the
+pipeline's ``onp_review`` the run ends after ``s05r_review export`` (or before
+``s05_import_labels`` when the range starts there) with status
+``paused_for_review`` and exit code 0, and prints what the human must do. With
+``onp_review`` the ONP proposal stages are skipped.
 """
 
 from __future__ import annotations
@@ -21,7 +27,9 @@ from typing import Callable, Mapping
 from .pipeline import (
     NOT_BUILT,
     NOT_BUILT_AFTER,
+    ONP_STAGES,
     PACKAGE_DIR,
+    REVIEW_CONSUMER,
     STAGES,
     PipelineConfig,
     PipelinePaths,
@@ -49,15 +57,52 @@ class RunResult:
     log_path: Path | None = None
     records: list[dict] = field(default_factory=list)
     checkpoints: list[dict] = field(default_factory=list)
+    status: str = "ok"  # ok | failed | paused_for_review
+    paused_before: str | None = None
+    skipped: list[dict] = field(default_factory=list)
 
 
-def plan_lines(selected: list[str]) -> list[str]:
-    """The whole flow: built stages (run / outside the range) and not-built ones with reasons."""
+def skip_reason(config: PipelineConfig | None) -> str | None:
+    """Why the ONP proposal stages are skipped (``onp_review`` given), None when they run."""
+    if config is None or config.onp_review is None:
+        return None
+    return f"onp_review is given: {config.onp_review}"
+
+
+def pause_index(config: PipelineConfig | None, selected: list[str]) -> int | None:
+    """Number of selected stages that run before the ONP review pause; None when no pause.
+
+    Without ``onp_review`` the run pauses after ``s05r_review`` when it is
+    selected, else before ``s05_import_labels`` when that is selected.
+    """
+    if config is None or config.onp_review is not None:
+        return None
+    if "s05r_review" in selected:
+        return selected.index("s05r_review") + 1
+    if REVIEW_CONSUMER in selected:
+        return selected.index(REVIEW_CONSUMER)
+    return None
+
+
+def plan_lines(selected: list[str], config: PipelineConfig | None = None) -> list[str]:
+    """The whole flow: built stages (run / skip / outside the range / after the review pause)
+    and not-built ones with reasons."""
     reasons = dict(NOT_BUILT)
+    skip = skip_reason(config)
+    pause = pause_index(config, selected)
+    paused = set(selected[pause:]) if pause is not None else set()
+    last_run = selected[pause - 1] if pause else None
     lines = ["plan:"]
     for stage in STAGES:
-        mark = "run " if stage in selected else "-   "
-        lines.append(f"  {mark} {stage}" + ("" if stage in selected else "  (outside --from/--to)"))
+        if stage not in selected:
+            lines.append(f"  -    {stage}  (outside --from/--to)")
+        elif skip and stage in ONP_STAGES:
+            lines.append(f"  skip {stage}  ({skip})")
+        elif stage in paused:
+            lines.append(f"  -    {stage}  (after the ONP review pause)")
+        else:
+            lines.append(f"  run  {stage}" + ("  (then pause for the ONP review: onp_review not set)"
+                                             if stage == last_run else ""))
         for skipped, after in NOT_BUILT_AFTER.items():
             if after == stage:
                 lines.append(f"  skip {skipped}  (not built — skipped: {reasons[skipped]})")
@@ -109,6 +154,24 @@ def checkpoint_lines(stage: str, config: PipelineConfig, paths: PipelinePaths,
     return []
 
 
+def pause_lines(config: PipelineConfig, paths: PipelinePaths) -> list[str]:
+    """What the human does at the ONP review pause, with exact commands."""
+    rerun = f"python -m ml.data_cleaning.run --pipeline {config.source or config.name}"
+    cvat = paths.review_cvat_dir
+    return [
+        f"PAUSED (human review): ONP proposals must be reviewed in CVAT before {REVIEW_CONSUMER} "
+        "(onp_review is not set). To continue:",
+        f"  1. review the batches in {cvat} in CVAT (see HOW_TO_REVIEW.md there) and export "
+        "each completed task as COCO 1.0",
+        f"  2. python -m ml.data_cleaning.s05r_review import --batches {cvat} "
+        f"--cvat-export <task.zip> [--cvat-export ...] --output-dir {paths.review_onp_root} "
+        f"--version {config.labels_version}",
+        f'  3. set "onp_review": "{paths.review_onp_dir}" in the pipeline JSON'
+        + (f" ({config.source})" if config.source else ""),
+        f"  4. {rerun} --from {REVIEW_CONSUMER}",
+    ]
+
+
 def _write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
@@ -145,12 +208,19 @@ def run_pipeline(config: PipelineConfig, stages: list[str], *, overwrite: bool =
     result = RunResult(exit_code=0)
     print(f"pipeline: {config.name} ({config.source or 'in-memory config'})")
     print(f"profile: {config.profile}  raw input: {config.raw_input}  data root: {config.data_root}")
-    for line in plan_lines(stages):
+    for line in plan_lines(stages, config):
         print(line)
-    for position, stage in enumerate(stages, start=1):
+    skip = skip_reason(config)
+    pause = pause_index(config, stages)
+    to_run = stages if pause is None else stages[:pause]
+    for position, stage in enumerate(to_run, start=1):
+        print(f"\n== [{position}/{len(stages)}] {stage} ==")
+        if skip and stage in ONP_STAGES:
+            result.skipped.append({"stage": stage, "reason": skip})
+            print(f"-- {stage}: skipped ({skip})", flush=True)
+            continue
         argv = build_argv(stage, config, paths, overwrite=overwrite)
         command = command_line(stage, argv)
-        print(f"\n== [{position}/{len(stages)}] {stage} ==")
         print(command, flush=True)
         if not dry_run:
             runner = (runners or {}).get(stage) or default_runner(stage)
@@ -163,7 +233,7 @@ def run_pipeline(config: PipelineConfig, stages: list[str], *, overwrite: bool =
             result.records.append(record)
             print(f"-- {stage}: exit {code} in {record['duration_s']} s", flush=True)
             if code != 0:
-                result.exit_code, result.failed_stage = code, stage
+                result.exit_code, result.failed_stage, result.status = code, stage, "failed"
                 print(f"\nSTOPPED: {stage} failed with exit code {code}"
                       + (f" ({error})" if error else ""))
                 break
@@ -171,6 +241,11 @@ def run_pipeline(config: PipelineConfig, stages: list[str], *, overwrite: bool =
         if lines:
             result.checkpoints.append({"after": stage, "lines": lines})
             print("\n".join(lines))
+    if pause is not None and result.exit_code == 0:
+        lines = pause_lines(config, paths)
+        result.status, result.paused_before = "paused_for_review", REVIEW_CONSUMER
+        result.checkpoints.append({"after": to_run[-1] if to_run else None, "lines": lines})
+        print("\n" + "\n".join(lines))
     if dry_run:
         print("\ndry run: nothing was executed")
         return result
@@ -182,14 +257,20 @@ def run_pipeline(config: PipelineConfig, stages: list[str], *, overwrite: bool =
         "finished_at": now().isoformat(),
         "stages_selected": stages,
         "overwrite": overwrite,
-        "status": "ok" if result.exit_code == 0 else "failed",
+        "onp_review": str(config.onp_review) if config.onp_review else None,
+        "status": result.status,
         "exit_code": result.exit_code,
         "failed_stage": result.failed_stage,
+        "paused_before": result.paused_before,
         "stages": result.records,
+        "skipped": result.skipped,
         "checkpoints": result.checkpoints,
         "not_built": [{"stage": name, "reason": reason} for name, reason in NOT_BUILT],
     })
-    if result.exit_code == 0:
+    if result.status == "ok":
         print(f"\nOK: {len(result.records)} stage(s) ran")
+    elif result.status == "paused_for_review":
+        print(f"\nPAUSED: run stopped for the ONP review before {REVIEW_CONSUMER} "
+              f"({len(result.records)} stage(s) ran)")
     print(f"run log written to {result.log_path}")
     return result

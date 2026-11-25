@@ -6,14 +6,25 @@ Usage:
 
 ``--pipeline`` is a name under ``ml/data_cleaning/pipelines/`` or a path to a
 .json file. ``--raw-input`` replaces the pipeline's ``raw_input`` (the folder
-that holds the raw videos) for this run. Stages run in a fixed order (s00_register, s00_split, s01_extract,
-s02_redundancy, s05_import_labels, s07_quality, s08_materialize, s10_export);
-``--from``/``--to`` select an inclusive range. ``--overwrite`` reaches only the
-stages that accept it (s01_extract, s05_import_labels, s08_materialize).
-``--dry-run`` prints the equivalent ``python -m`` commands and runs nothing.
+that holds the raw videos) for this run. Stages run in a fixed order (s00_register,
+s00_split, s01_extract, s02_redundancy, s05a_preannotate, s05r_review (export),
+s05_import_labels, s07_quality, s08_materialize, s10_export); ``--from``/``--to``
+select an inclusive range. ``--overwrite`` reaches only the stages that accept
+it (s01_extract, s05a_preannotate, s05r_review, s05_import_labels,
+s08_materialize). ``--dry-run`` prints the equivalent ``python -m`` commands
+and runs nothing.
 
-Exit codes: 0 every selected stage ran; the failing stage's own code when one
-fails (the run stops there); 2 invalid pipeline file or stage names.
+ONP review: without the pipeline key ``onp_review`` (an ``s05r_review import``
+version folder) the run pauses after ``s05r_review export`` (or before
+``s05_import_labels`` when the range starts there): run status
+``paused_for_review``, exit code 0, and the printed steps say how to review in
+CVAT, import the review, set ``onp_review`` and rerun with
+``--from s05_import_labels``. With ``onp_review`` s05a_preannotate and
+s05r_review are skipped and s05_import_labels gets ``--reviewed-onp``.
+
+Exit codes: 0 every selected stage ran or the run paused for the ONP review;
+the failing stage's own code when one fails (the run stops there); 2 invalid
+pipeline file or stage names.
 """
 
 from __future__ import annotations

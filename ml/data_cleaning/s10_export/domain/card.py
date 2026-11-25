@@ -9,6 +9,9 @@ A merged dataset (``s08b_merge`` output) also gets ``sources``: one entry per
 input dataset (name, profile, images, leakage status and checks, counts, card
 path and, with per-source ``--quality-dir``, its quality summary). The summary,
 counts, capture, quality, leakage and version history then show them.
+
+Labels without a reviewed ONP source (``no_onp_review``: the labels version)
+get a warning under the title (D2).
 """
 
 from __future__ import annotations
@@ -24,6 +27,12 @@ NOT_ANONYMIZED = (
     "> **WARNING: NOT ANONYMIZED.** The images contain faces of real people. "
     "This dataset is for internal experiments only, not for delivery or publication, "
     "until faces are anonymized (stage 3) and the card says `anonymized: true`."
+)
+NO_ONP_REVIEW = (
+    "> **WARNING: NO ONP REVIEW.** The labels (`s05_import_labels` {version}) have no "
+    "reviewed non-dangerous object (ONP) labels: `objeto_no_peligroso` instances are not "
+    "annotated and no frame is confirmed background, so the images are not completely "
+    "labeled for training (D2)."
 )
 
 
@@ -45,6 +54,8 @@ class CardInputs:
     reproduce: list[str]
     sources: list[dict] | None = None
     quality_per_source: bool = False
+    # Labels version when the labels have no reviewed ONP source (card warning), else None.
+    no_onp_review: str | None = None
 
 
 def _cell(value) -> str:
@@ -75,6 +86,8 @@ def _summary(data: CardInputs) -> list[str]:
     lines = [f"# {config.title} ({data.version})", ""]
     if not config.anonymized:
         lines += [NOT_ANONYMIZED, ""]
+    if data.no_onp_review is not None:
+        lines += [NO_ONP_REVIEW.format(version=data.no_onp_review), ""]
     todos = config.todo_fields()
     if todos:
         lines += ["> TODO fields still open: " + ", ".join(f"`{t}`" for t in todos), ""]
