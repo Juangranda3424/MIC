@@ -106,6 +106,8 @@ Run: `python -m ml.data_cleaning.s00_register --input <videos root> --output <ma
 
 Image sequences: with a profile whose `input_kind` is `frames` (see [profiles/README.md](profiles/README.md)) the input is a folder of images named like `<segment>_frame_<N>.jpg` and no ffprobe runs. Each segment becomes one manifest row with the same columns: `video_id` = segment id, `rel_path` = folder that holds its images relative to `--input` (`.` for a flat folder), `fps` = the profile's declared `frames.fps`, `width`/`height` from the first image (a different size in the set is warned on stderr), `duration_s` = image count / fps, `codec` = image format (`jpeg`), `sha256` = sha256 over the sorted per-image sha256 hex digests, one per line (independent of file names and order). Category resolution and acceptance rules are the same as for videos: a flat folder has no top-level folder, so the category comes from the name prefix only and an unmapped prefix gives `excluded` / `unknown_category`. Images whose name does not match `frames.file_regex` are warned and ignored; an unreadable image makes its segment `unreadable`. `has_label_json` is always `false`.
 
+Declared object per take (S12, T9): `--take-objects <csv>` (own recordings) reads `take_id` and `object_used` from a take table (the filled `recording_plan/shot_list.csv`) and appends the column `onp_object` to the manifest: the declared object key for `objeto_no_peligroso` videos, blank otherwise. An unknown key, a repeated take, an object on a non-ONP take or an ONP take without an object exits 2 with every error and writes nothing. Without the flag the manifest is unchanged (no `onp_object` column). The summary adds `by onp_object: {...}`.
+
 ### `s00_register/` layout
 
 | Path | Layer / responsibility |
@@ -431,6 +433,8 @@ The minimum is a floor per split that flags an object absent or nearly absent in
 The stdout summary lists the datasets, the ONP instances per split, the number of cells below the minimum out of 39 (13 objects x 3 splits) and one line per gap (`llaves train: 2 of 30 (missing 28)`).
 
 Exit codes: 0 inventory written (gaps are information for the recordings, not a failure); 2 unreadable or invalid inputs (missing file or column, unknown object key, split or box source, duplicated dataset name, negative minimum, malformed `--labels`). Nothing is written on exit 2.
+
+Take check (S12, T9): `--manifest <name>=<file>` (repeatable; `<name>` is a `--labels` dataset): with a manifest from `s00_register --take-objects`, every non-excluded video with an `onp_object` is checked, and those with no reviewed instance of their declared object are listed in the summary (`onp takes checked`, `onp takes without their object`, one line per take) and in `take_check.csv` (`dataset, video_id, take_id, object, reviewed_frames, instances`; `reviewed_frames` 0 = not reviewed yet), plus `take_check` in `meta.json`. Without it the stage behaves as before. A malformed, repeated or unknown `--manifest`, a manifest without `onp_object` or an unknown key exits 2 with nothing written.
 
 | Path | Layer / responsibility |
 |---|---|

@@ -56,7 +56,7 @@ Totals per camera: 20 takes x 3 people x 3 locations = 180 takes (`AF` 27, `CU` 
 
 - One drone battery per location (about 20-25 min each): bring at least 3.
 - Keep the object fully visible for several seconds, not a flash.
-- Fill `object_used` for every ONP take: it is the cross-check for the CVAT review.
+- Fill `object_used` for every ONP take with the object key actually used (`common/onp_objects.py`, e.g. `celular`; normally the planned `object`), and leave it empty for `AF`, `CU` and `SO` takes: it is the cross-check for the CVAT review.
 - If a take fails, record it again with the same name and note it; never reuse the number for another take.
 
 ## Safety and permissions
@@ -68,6 +68,7 @@ Totals per camera: 20 takes x 3 people x 3 locations = 180 takes (`AF` 27, `CU` 
 ## After recording
 
 1. Copy the videos into one folder per class or keep the class prefix (the profile resolves the class from the name prefix, then the folder).
-2. Register: `python -m ml.data_cleaning.s00_register --profile own_recordings ...` (see the main README).
+2. Register with the filled shot list: `python -m ml.data_cleaning.s00_register --profile own_recordings --input <videos> --output ml/datasets/own_recordings/interim/manifest.csv --take-objects ml/data_cleaning/recording_plan/shot_list.csv`. The manifest gains the column `onp_object` (the take's `object_used` on both cameras' videos, blank for other classes). The stage exits 2 and writes nothing when an `object_used` is not a key of the list, a take is listed twice, a non-ONP take has an object or an ONP video's take has none. Takes not recorded are ignored.
 3. The pipeline file already passes `s00_split/config/split_groups_own_recordings.json` to the split (`P001` train, `P002` val, `P003` test). After the first run, freeze the test set with `python -m ml.data_cleaning.s00_split --manifest ml/datasets/own_recordings/interim/manifest.csv --config ml/data_cleaning/s00_split/config/split_groups_own_recordings.json --output ml/datasets/own_recordings/interim/split_assignment.csv --freeze` and commit the config (without `--manifest` and `--output` the stage reads and writes the UCLM files under `ml/datasets/interim`).
 4. Then the ONP pre-annotation and CVAT review run like for every dataset (`run/` pauses for the review).
+5. After the review, pass the manifest to the inventory: `python -m ml.data_cleaning.s06_onp_inventory --labels own=ml/datasets/own_recordings/labels/v1 --manifest own=ml/datasets/own_recordings/interim/manifest.csv ...`. Every ONP video with no reviewed instance of its declared object is listed in the summary and in `take_check.csv`: review it again in CVAT (missed object), correct `object_used` (wrong object) or finish its review (`reviewed_frames` 0).
