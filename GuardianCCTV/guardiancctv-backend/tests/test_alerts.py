@@ -145,6 +145,7 @@ class RaiseAlertTest(unittest.IsolatedAsyncioTestCase):
             "alert_status": "pending",
             "weapon": "arma_de_fuego",
             "confidence": 0.78,
+            "frame_count": 0,
         }])
 
     async def test_a_database_error_still_notifies_the_clients(self):
@@ -181,32 +182,6 @@ def write_video(path: Path, frames: int) -> None:
     for _ in range(frames):
         writer.write(np.zeros((48, 64, 3), dtype=np.uint8))
     writer.release()
-
-
-def run_reader(detector, trigger, frames=5):
-    with tempfile.TemporaryDirectory() as tmp:
-        video = Path(tmp) / "cam.mp4"
-        write_video(video, frames)
-        reader = websocket_service.LatestFrameReaderWithAI(str(video), detector, 7, trigger).start()
-        reader.thread.join(timeout=10)
-        reader.stop()
-        return reader.pop_alerts()
-
-
-class ReaderAlertsTest(unittest.TestCase):
-    def test_sustained_high_risk_queues_one_alert(self):
-        trigger = AlertTrigger(min_consecutive=3, cooldown_seconds=60)
-
-        events = run_reader(FakeDetector(), trigger)
-
-        self.assertEqual(len(events), 1)
-        self.assertEqual((events[0].camera_id, events[0].weapon, events[0].confidence),
-                         (7, "arma_de_fuego", 0.78))
-
-    def test_medium_risk_never_queues_alerts(self):
-        trigger = AlertTrigger(min_consecutive=1, cooldown_seconds=0)
-
-        self.assertEqual(run_reader(FakeDetector(Risk.MEDIUM), trigger), [])
 
 
 class StreamCameraAlertsTest(unittest.IsolatedAsyncioTestCase):

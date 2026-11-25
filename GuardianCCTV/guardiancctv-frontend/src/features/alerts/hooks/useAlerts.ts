@@ -32,8 +32,19 @@ export const useAlerts = (limit = 100) => {
             timestamp: live.timestamp,
             critical_level: live.critical_level,
             alert_status: live.alert_status,
+            frame_count: live.frame_count,
         };
         setAlerts((prev) => (prev.some((a) => a.id === alert.id) ? prev : [alert, ...prev]));
+    }, []);
+
+    // Reemplaza una alerta de la lista (por ejemplo, después de revisarla)
+    const replaceAlert = useCallback((updated: Alert) => {
+        setAlerts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    }, []);
+
+    // Quita una alerta borrada de la lista
+    const removeAlert = useCallback((id: number) => {
+        setAlerts((prev) => prev.filter((a) => a.id !== id));
     }, []);
 
     // Escuchamos las alertas en vivo mientras el hook esté montado
@@ -44,5 +55,7 @@ export const useAlerts = (limit = 100) => {
         loading,
         getAlerts,
         prependAlert,
+        replaceAlert,
+        removeAlert,
     };
 };

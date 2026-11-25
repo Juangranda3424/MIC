@@ -1,9 +1,11 @@
+import asyncio
 import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from core.database import Base, engine
+from core.database import AsyncSessionLocal, Base, engine
 import routers
-from contextlib import asynccontextmanager
+from services import alert_retention
+from contextlib import asynccontextmanager, suppress
 from dotenv import load_dotenv
 
 # Cargar variables de entorno
@@ -19,7 +21,14 @@ async def init_models():
 async def lifespan(app: FastAPI):
     # Se ejecuta antes de que el servidor empiece a recibir peticiones
     await init_models()
+    # Limpieza periódica de fotogramas vencidos (política de retención)
+    purge_task = asyncio.create_task(
+        alert_retention.purge_loop(AsyncSessionLocal, alert_retention.purge_interval_seconds())
+    )
     yield
+    purge_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await purge_task
 
 app = FastAPI(title="GuardianCCTV API", lifespan=lifespan)
 

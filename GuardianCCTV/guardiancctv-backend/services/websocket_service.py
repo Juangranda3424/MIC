@@ -2,6 +2,7 @@ import asyncio
 import os
 import queue
 import threading
+from collections import deque
 from datetime import datetime, timezone
 
 # Debe ir ANTES de crear cualquier VideoCapture: RTSP por TCP y sin buffer
@@ -31,6 +32,8 @@ class LatestFrameReaderWithAI:
         self.trigger = trigger
         self.loop = loop
         self.alerts = queue.Queue()
+        # JPEG de la racha de riesgo alto en curso; se adjuntan a la alerta
+        self._streak_frames = deque(maxlen=trigger.min_consecutive)
 
         self.cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG)
         self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
@@ -83,19 +86,26 @@ class LatestFrameReaderWithAI:
                 continue
 
             annotated, assessments = self.detector.analyze(frame)
-            self._check_alert(assessments)
 
             ok, buf = cv2.imencode(".jpg", annotated, JPEG_PARAMS)
-            if ok:
+            jpeg = buf.tobytes() if ok else None
+            self._check_alert(assessments, jpeg)
+            if jpeg is not None:
                 with self._jpeg_lock:
-                    self._jpeg = buf.tobytes()
+                    self._jpeg = jpeg
                 self._wake_async()
 
-    def _check_alert(self, assessments):
+    def _check_alert(self, assessments, jpeg=None):
         """Encola una alerta si el riesgo alto se sostuvo lo suficiente."""
         high = [a for a in assessments if a.risk is Risk.HIGH]
+        if not high:
+            self._streak_frames.clear()
+        elif jpeg is not None:
+            self._streak_frames.append(jpeg)
         if not self.trigger.update(bool(high)):
             return
+        frames = tuple(self._streak_frames)
+        self._streak_frames.clear()
         top = max(high, key=lambda a: a.confidence)
         names = self.detector.weapons_model.names
         self.alerts.put(AlertEvent(
@@ -103,6 +113,7 @@ class LatestFrameReaderWithAI:
             weapon=str(names.get(top.weapon.cls, top.weapon.cls)),
             confidence=top.confidence,
             detected_at=datetime.now(timezone.utc),
+            frames=frames,
         ))
 
     def pop_alerts(self):
