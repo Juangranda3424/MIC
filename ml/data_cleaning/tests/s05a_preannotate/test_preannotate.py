@@ -11,6 +11,7 @@ from ml.data_cleaning.s05a_preannotate.application.preannotate import (
     coco_document, preannotate,
 )
 from ml.data_cleaning.s05a_preannotate.domain.config import PreannotateConfig
+from ml.data_cleaning.s05a_preannotate.domain.errors import PreannotateError
 from ml.data_cleaning.s05a_preannotate.domain.proposals import Detection
 
 from .helpers import FakeDetector, index_row, touch_frames
@@ -101,6 +102,33 @@ class PreannotateTest(unittest.TestCase):
     def test_ultralytics_is_never_imported(self):
         self.run_stage()
         self.assertNotIn("ultralytics", sys.modules)
+
+
+SAM3_CONFIG = PreannotateConfig.from_dict({
+    "confidence": 0.25, "imgsz": 640, "device": None,
+    "detectors": {"yoloe": {"weights": "b.pt"},
+                  "sam3": {"weights": "sam3.pt", "objects": ["escoba"]}}})
+
+
+class Sam3PreannotateTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.frames = Path(tmp.name) / "frames"
+        self.rows = [index_row("A", 0)]
+        touch_frames(self.frames, self.rows)
+
+    def test_sam3_proposals_keep_their_detector(self):
+        yoloe = FakeDetector("yoloe", {"A_f00000.jpg": [Detection("keys", 0.4, 1, 2, 4, 6)]})
+        sam3 = FakeDetector("sam3", {"A_f00000.jpg": [Detection("broom", 0.6, 0, 0, 9, 90)]})
+        result = preannotate(self.rows, self.frames, [yoloe, sam3], SAM3_CONFIG)
+        self.assertEqual([(p["object"], p["detector"], p["query"]) for p in result.proposals],
+                         [("llaves", "yoloe", "keys"), ("escoba", "sam3", "broom")])
+
+    def test_yoloe_detection_of_an_object_routed_to_sam3_is_an_error(self):
+        yoloe = FakeDetector("yoloe", {"A_f00000.jpg": [Detection("broom", 0.6, 0, 0, 9, 90)]})
+        with self.assertRaises(PreannotateError):
+            preannotate(self.rows, self.frames, [yoloe], SAM3_CONFIG)
 
 
 if __name__ == "__main__":

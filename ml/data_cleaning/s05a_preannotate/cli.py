@@ -2,7 +2,11 @@
 
 Runs the configured detectors (YOLO COCO and YOLOE, ``common/onp_objects.py``)
 on every kept frame of frames_index.csv (with ``--redundancy``, only rows with
-``selected=true``). Each detection is remapped to ``objeto_no_peligroso`` with
+``selected=true``). The optional ``sam3`` detector (PROC-01 fallback) is
+configured as ``"sam3": {"weights": "<path>/sam3.pt", "objects": ["escoba", ...]}``:
+those YOLOE objects (low YOLOE recall) are prompted to SAM 3 with the same text
+query instead of YOLOE, and their proposals carry ``detector=sam3``. ``sam3.pt``
+is not downloaded automatically; obtain it by hand. Each detection is remapped to ``objeto_no_peligroso`` with
 its object as subtype, filtered by ``confidence`` and clipped to the frame.
 The outputs are proposals for human review: no later stage reads them yet.
 

@@ -287,11 +287,19 @@ Config (`s05a_preannotate/config/preannotate_config.json`), every key required, 
 | `confidence` | number, 0 < c < 1: passed to the model and applied to every detection |
 | `imgsz` | positive integer, inference size |
 | `device` | ultralytics device string (`"cpu"`, `"0"`) or `null` for its default |
-| `detectors` | non-empty object with `coco` and/or `yoloe`, each exactly `{"weights": "<file or model name>"}` |
+| `detectors` | non-empty object with `coco`, `yoloe` and/or `sam3`; `coco` and `yoloe` exactly `{"weights": "<file or model name>"}`, `sam3` exactly `{"weights": "<path to sam3.pt>", "objects": [...]}` |
+
+SAM 3 fallback (S4, T7a): the optional `sam3` entry routes YOLOE objects to SAM 3 with the same text query. `objects` is a non-empty list of unique object keys whose catalog detector is `yoloe` (from `s06b_detector_recall`'s `sam3 objects:` line); they are removed from the YOLOE prompts, and a YOLOE entry left without objects is rejected (configure only `sam3`). Proposals carry detector `sam3` and the object's query; `meta.json` records its weights, `weights_sha256`, queries and that `imgsz` is not passed (SAM 3 uses its own square input). `sam3.pt` is **not downloaded by ultralytics**: obtain it by hand and give its path; a missing file exits 2 before any frame is processed. The shipped config has no `sam3` entry.
+
+```json
+{"confidence": 0.25, "imgsz": 640, "device": null,
+ "detectors": {"coco": {"weights": "yolo26l.pt"}, "yoloe": {"weights": "yoloe-26l-seg.pt"},
+               "sam3": {"weights": "ml/models/sam3.pt", "objects": ["escoba", "tripode"]}}}
+```
 
 The weights, `confidence` and `imgsz` defaults are an open decision (D5 in `odd/tasks/onp-preannotation.md`): confirm them before a real run. A bare model name is downloaded by ultralytics; its `weights_sha256` is recorded once the checkpoint is a local file.
 
-Runtime: `ultralytics` (with `torch`) is optional and imported only by `adapters/ultralytics_detectors.py`; every other stage and the tests run without it. `ml/.venv` (the training environment) already has it (8.4.189), so a real run is `ml/.venv/bin/python -m ml.data_cleaning.s05a_preannotate ...` from the repository root; with a Python that lacks it the stage exits 2 with that hint. Weights given by name (`yolo26l.pt`) are downloaded by ultralytics on first use; YOLOE also downloads its text encoder on the first `set_classes`, so the first run needs network. SAM 3 fallback for objects YOLOE misses is not built (T7).
+Runtime: `ultralytics` (with `torch`) is optional and imported only by `adapters/ultralytics_detectors.py`; every other stage and the tests run without it. `ml/.venv` (the training environment) already has it (8.4.189), so a real run is `ml/.venv/bin/python -m ml.data_cleaning.s05a_preannotate ...` from the repository root; with a Python that lacks it the stage exits 2 with that hint. Weights given by name (`yolo26l.pt`) are downloaded by ultralytics on first use; YOLOE also downloads its text encoder on the first `set_classes`, so the first run needs network. SAM 3 (`sam3` entry) is loaded through `ultralytics.models.sam.SAM3SemanticPredictor`; the adapter decodes each frame itself, because ultralytics only warns on an unreadable path and would reuse the previous frame.
 
 | Path | Layer / responsibility |
 |---|---|
