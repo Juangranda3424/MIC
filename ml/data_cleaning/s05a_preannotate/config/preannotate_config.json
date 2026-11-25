@@ -1,0 +1,9 @@
+{
+  "confidence": 0.25,
+  "imgsz": 640,
+  "device": null,
+  "detectors": {
+    "coco": {"weights": "yolo26l.pt"},
+    "yoloe": {"weights": "yoloe-26l-seg.pt"}
+  }
+}

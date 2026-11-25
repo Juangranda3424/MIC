@@ -15,7 +15,7 @@ python -m ml.data_cleaning.run --pipeline uclm --from s07_quality --to s08_mater
 python -m ml.data_cleaning.run --pipeline uclm --from s01_extract --overwrite
 ```
 
-- Stages run in a fixed order: `s00_register` → `s00_split` → `s01_extract` → `s02_redundancy` → `s05_import_labels` → `s07_quality` → `s08_materialize` → `s10_export`. The plan printed first also lists the flow stages that are not built (s03 anonymization, s04 guide, s05b pseudo-labels, s06 label audit, s09 augmentation, s11 error mining) as "not built — skipped" with the reason.
+- Stages run in a fixed order: `s00_register` → `s00_split` → `s01_extract` → `s02_redundancy` → `s05_import_labels` → `s07_quality` → `s08_materialize` → `s10_export`. The plan printed first also lists the flow stages that are not built (s03 anonymization, s04 guide, s05b pseudo-labels, s06 label audit, s09 augmentation, s11 error mining) as "not built — skipped" with the reason. `s05a_preannotate` (pre-annotation proposals) is built but not run by the orchestrator yet: run it by hand.
 - `--from` / `--to` select an inclusive range (an unknown or not-built stage name exits 2). The run stops at the first stage that exits non-zero and returns that code.
 - `--overwrite` is forwarded only to the stages that accept it (`s01_extract`, `s05_import_labels`, `s08_materialize`); the others replace their outputs on every run. Re-running extract on a filled frames dir needs it.
 - `--dry-run` prints the exact `python -m ml.data_cleaning.<stage> ...` command of every selected stage and executes nothing.
@@ -55,6 +55,7 @@ ml/data_cleaning/
 ├── s00_split/           stage 0: partition by group and test freeze
 ├── s01_extract/         stage 1: frames, technical flags, threshold calibration
 ├── s02_redundancy/      stage 2: near-duplicate groups per video, over-pruning review
+├── s05a_preannotate/    stage 5a: objeto_no_peligroso box proposals (YOLO COCO + YOLOE) for human review
 ├── s05_import_labels/   stage 5 (import half): existing label files → per-frame labels and boxes
 ├── s07_quality/         stage 7: quality metrics, gates and HTML report before training
 ├── s08_materialize/     stage 8: train/val/test (Ultralytics layout) with leakage checks
@@ -84,6 +85,7 @@ License and consent are not tracked per video: they are stated only in the final
 | `s00_split/` (stage 0) | Assign every video to train/val/test by group and freeze the test set. |
 | `s01_extract/` (stage 1) | Sample frames from every split video with ffmpeg, compute technical metrics per frame and write `frames_index.csv`. Flag, don't delete: blurry/dark/saturated frames are kept with flags; only black, frozen or corrupt frames are marked discarded. `s01_extract/calibrate` fits the flag thresholds from frames judged by hand. |
 | `s02_redundancy/` (stage 2) | Group near-identical frames within each video (pHash + thumbnail MSE) and mark all but the sharpest as `redundant`, except inside event windows. Report-only by default (`apply: false`); `s02_redundancy.review` measures over-pruning on 30 pairs judged by hand. |
+| `s05a_preannotate/` (stage 5a) | Propose `objeto_no_peligroso` boxes on the kept (and selected) frames with YOLO COCO and YOLOE, one detector per object of `common/onp_objects.py`, and write a versioned proposal set (`proposals.csv`, `frames.csv`, `proposals_coco.json`, `meta.json`) for human review. Not read by any later stage yet and not run by `run/`. |
 | `s05_import_labels/` (stage 5, import half) | Read the dataset's own label files (UCLM: COCO `label.json` beside each video) for every kept frame and write a versioned label table: `frames.csv` (label state per frame), `boxes.csv` (boxes in frame pixels, unified class) and `meta.json`. Pseudo-labelling / tracking (stage 5b) needs a trained model and is not built. |
 | `s07_quality/` (stage 7) | Quality report before training: coverage per split / camera / location / subject, class sufficiency vs Ultralytics guidance, background share, box area, tiny boxes and centre heatmaps, lighting spread, optional background complexity, integrity and process status. Writes `metrics.json` + a self-contained `quality_report.html`; stops (exit 1) when a blocking gate in `config/quality_gates.json` fails. |
 | `s08_materialize/` (stage 8) | Build `images/{train,val,test}` and `labels/{train,val,test}` from the split assignment (kept, selected, labelled frames only; YOLO labels with the `common/categories.py` class order; hardlinks by default) plus `materialized_index.csv`, and check leakage: video/location in one split and no identical file across splits (blocking), subject/camera across splits and cross-split pHash near-duplicates (warning), every class in every split (blocking). `--check-only` checks without writing. |
@@ -242,6 +244,56 @@ Over-pruning review (`python -m ml.data_cleaning.s02_redundancy.review`, same sh
 Shared in `common/`: `onp_objects.py` (the closed list of 13 `objeto_no_peligroso` objects from PROC-01: subtype key, the weapon it resembles, pre-annotation detector `coco` or `yoloe` and its English query), `csv_io.py` (required columns, atomic write), `splits.py` (split list parsing), `review_server.py` (localhost review server: page, items, images confined to the frames dir, judgment POST). `s01_extract` still has its own copies; it can move to these later.
 
 Tests mirror the layers under `tests/s02_redundancy/`.
+
+### `s05a_preannotate/` (stage 5a, pre-annotation proposals)
+
+Every dataset (UCLM, Mock Attack, own recordings) must have every instance of the 13 non-dangerous objects labelled, held or not (PROC-01). This stage proposes those boxes so the human reviewer corrects instead of drawing from scratch. Its outputs are proposals for human review: no later stage reads them yet (the review exchange and the `s05_import_labels` second source are tasks T3/T4), and `run/` does not run it (T6).
+
+Run: `python -m ml.data_cleaning.s05a_preannotate [--index ml/datasets/interim/frames_index.csv] [--frames-dir ml/datasets/interim/frames] [--redundancy ml/datasets/interim/redundancy_index.csv] [--config ml/data_cleaning/s05a_preannotate/config/preannotate_config.json] [--output-dir ml/datasets/preannotations] [--version v1] [--overwrite] [--limit N]`
+
+Rule:
+- Frames: status `kept` in `frames_index.csv`, index order; with `--redundancy`, only rows with `selected=true` (a kept frame missing from it exits 2). `--limit N` takes the first N (trial runs).
+- Every configured detector runs on every frame. `coco`: a YOLO model pretrained on COCO, filtered to the COCO class ids of `cell phone`, `bottle`, `remote`, `hair drier`, `umbrella`. `yoloe`: YOLOE prompted (`set_classes`) with the English text of the other 8 objects. Queries come from `common/onp_objects.py`.
+- Each detection is remapped to `objeto_no_peligroso` and keeps its object key (`celular`, `llaves`, ...) as subtype; a query outside the detector's objects or a non-finite value is an error (exit 2). Detections below `confidence` are dropped (equal is kept); boxes are clipped to the frame and dropped when their area is below 1 px² after clipping.
+- A frame a detector cannot read is `unreadable`: no proposals, listed on stderr, exit 1 (outputs still written).
+
+Outputs in `<output-dir>/<version>/` (an existing version is not replaced without `--overwrite`; the version name is letters, digits, `.`, `_`, `-`; nothing is ever written inside `--frames-dir`):
+- `proposals.csv`: `proposal_id, frame_id, video_id, split, class_name, object, detector, query, confidence, x_min, y_min, width, height, img_width, img_height`. `proposal_id` is `p000001`...; confidence 4 decimals; pixels in the extracted frame, top-left origin, 2 decimals.
+- `frames.csv`: `frame_id, video_id, split, rel_path, width, height, proposal_count, status` (`ok` or `unreadable`), one row per processed frame, so a frame with 0 proposals is distinguishable from one never processed.
+- `proposals_coco.json`: COCO detection document for review tools: one category per object (ids in list order, `celular` = 1, supercategory `objeto_no_peligroso`), one image per processed frame (`file_name` = `rel_path`, plus `frame_id`), annotations with `bbox` `[x, y, w, h]`, `area`, `score` and `detector`.
+- `meta.json`: version, `created_at` (UTC ISO), `inputs` (index, frames dir, redundancy, limit), `config`, `detectors` (per detector: weights, `weights_sha256` of the local checkpoint or null, ultralytics version, queries, COCO class filter) and `counts` (frames, unreadable, proposals by object / detector, frames by split, dropped below confidence / under 1 px², not selected).
+
+Summary: frames, proposals per object and detector, per split, dropped and not-selected counts, unreadable frames. Progress every 100 frames on stderr.
+
+Exit codes: 0 ok; 1 unreadable frames (outputs still written); 2 invalid inputs or config (missing file or column, bad JSON, a kept frame missing from the redundancy index), detector errors (`ultralytics` not installed, weights that do not load, a failed inference such as CUDA out of memory, a bad detection), unsafe or existing output version. With exit 2 nothing is written. Models are loaded only after the config, the inputs and the output target pass their checks.
+
+Config (`s05a_preannotate/config/preannotate_config.json`), every key required, unknown keys rejected:
+
+```json
+{"confidence": 0.25, "imgsz": 640, "device": null,
+ "detectors": {"coco": {"weights": "yolo26l.pt"}, "yoloe": {"weights": "yoloe-26l-seg.pt"}}}
+```
+
+| Key | Rule |
+|---|---|
+| `confidence` | number, 0 < c < 1: passed to the model and applied to every detection |
+| `imgsz` | positive integer, inference size |
+| `device` | ultralytics device string (`"cpu"`, `"0"`) or `null` for its default |
+| `detectors` | non-empty object with `coco` and/or `yoloe`, each exactly `{"weights": "<file or model name>"}` |
+
+The weights, `confidence` and `imgsz` defaults are an open decision (D5 in `odd/tasks/onp-preannotation.md`): confirm them before a real run. A bare model name is downloaded by ultralytics; its `weights_sha256` is recorded once the checkpoint is a local file.
+
+Runtime: `ultralytics` (with `torch`) is optional and imported only by `adapters/ultralytics_detectors.py`; every other stage and the tests run without it. `ml/.venv` (the training environment) already has it (8.4.189), so a real run is `ml/.venv/bin/python -m ml.data_cleaning.s05a_preannotate ...` from the repository root; with a Python that lacks it the stage exits 2 with that hint. Weights given by name (`yolo26l.pt`) are downloaded by ultralytics on first use; YOLOE also downloads its text encoder on the first `set_classes`, so the first run needs network. SAM 3 fallback for objects YOLOE misses is not built (T7).
+
+| Path | Layer / responsibility |
+|---|---|
+| `domain/` | Pure rules: `proposals.py` (`Detection`, `Proposal`, `to_proposal`: remap, confidence filter, clip, area drop), `config.py` (`PreannotateConfig`, strict validation), `errors.py`. No I/O. |
+| `ports.py` | `Detector` contract (`name`, `info`, `detect(image)` → pixel xyxy detections) and `DetectorFactory`. |
+| `adapters/` | I/O: `ultralytics_detectors.py` (lazy `ultralytics` import, YOLO COCO with class filter, YOLOE with text prompts, weights hash), `json_config.py`, `output_store.py` (version folder checks, atomic CSV / JSON writes). |
+| `application/preannotate.py` | Use case: selected frames → proposal and frame rows, COCO document, summary lines, `meta.json` content. |
+| `cli.py`, `__main__.py` | Argument parsing and exit codes only. |
+
+Tests mirror the layers under `tests/s05a_preannotate/` and use a fake detector.
 
 ### `s05_import_labels/` (stage 5, import half: existing labels)
 
