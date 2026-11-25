@@ -64,6 +64,7 @@ ml/data_cleaning/
 ├── s08b_merge/          stage 8b: merge several s08 datasets (hardlinks) with combined leakage checks
 ├── s10_export/          stage 10: validated export with data.yaml, dataset card, checksums
 ├── profiles/            per-dataset JSON profiles (see profiles/README.md)
+├── recording_plan/      own recordings plan: scenes, cameras, locations and the 180-take shot list
 ├── common/              code shared by stages (categories, non-dangerous objects, profile loader, CSV, splits, review server)
 ├── pipelines/          per-dataset pipeline files for the orchestrator
 ├── run/                orchestrator: run stages X..Y with one command (`python -m ml.data_cleaning.run`)
@@ -75,7 +76,7 @@ ml/data_cleaning/
 
 Everything dataset-specific lives in a JSON profile under `profiles/`: video extensions, how the video id is built, the name regex (camera, location, subject, optional take), the raw-label → unified-category map and where the raw label is read from (folder and/or name prefix), the label file beside each video (with its frame id offset and box coordinate space), and the acceptance minimums (resolution, fps). A new dataset only needs a new profile when its layout fits these conventions.
 
-Select one with `--profile <name>` (a file in `profiles/`) or `--profile path/to/file.json`; the default is `uclm`. Shipped: `uclm`, `own_recordings`. Fields and how to add a dataset: [profiles/README.md](profiles/README.md).
+Select one with `--profile <name>` (a file in `profiles/`) or `--profile path/to/file.json`; the default is `uclm`. Shipped: `uclm`, `own_recordings`. Fields and how to add a dataset: [profiles/README.md](profiles/README.md). What to record for `own_recordings` and the file name of every take: [recording_plan/README.md](recording_plan/README.md).
 
 License and consent are not tracked per video: they are stated only in the final dataset document (dataset card).
 
