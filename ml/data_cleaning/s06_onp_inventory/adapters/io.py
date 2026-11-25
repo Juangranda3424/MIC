@@ -10,6 +10,7 @@ from pathlib import Path
 from ...common.csv_io import write_rows_atomic
 from ..domain.errors import InventoryError
 from ..domain.inventory import GAP_COLUMNS, INVENTORY_COLUMNS
+from ..domain.take_check import TAKE_CHECK_COLUMNS
 
 
 def load_meta(path: Path) -> dict:
@@ -39,6 +40,13 @@ def write_outputs(output_dir: Path, rows: list[dict], gaps: list[dict],
     write_rows_atomic(gaps, gaps_path, GAP_COLUMNS)
     _write_json_atomic(meta, meta_path)
     return inventory_path, gaps_path, meta_path
+
+
+def write_take_check(output_dir: Path, rows: list[dict]) -> Path:
+    """Write ``take_check.csv`` atomically; return its path."""
+    path = output_dir / "take_check.csv"
+    write_rows_atomic(rows, path, TAKE_CHECK_COLUMNS)
+    return path
 
 
 def _write_json_atomic(payload: dict, path: Path) -> None:

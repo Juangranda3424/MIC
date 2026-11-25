@@ -9,6 +9,7 @@ from ...common.csv_io import read_rows
 from ..adapters.io import load_meta
 from ..domain.errors import InventoryError
 from ..domain.inventory import SPLITS, DatasetLabels, InventoryResult
+from ..domain.take_check import MANIFEST_COLUMNS
 
 LABEL_FRAME_COLUMNS = ["frame_id", "video_id", "split", "label_state"]
 LABEL_BOX_COLUMNS = ["box_id", "frame_id", "video_id", "split", "box_source", "original_class"]
@@ -67,3 +68,35 @@ def build_meta(result: InventoryResult, inputs: dict[str, dict], minimums: dict[
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "minimums": dict(minimums), "inputs": inputs, "totals": result.totals,
             "runtime_s": runtime_s}
+
+
+def parse_manifest_arg(value: str) -> tuple[str, Path]:
+    """Parse one ``--manifest`` value: ``<name>=<file>`` (name = a ``--labels`` dataset).
+
+    Raises:
+        InventoryError: No ``=``, empty name or empty path.
+    """
+    name, sep, path = value.partition("=")
+    name, path = name.strip(), path.strip()
+    if not sep or not name or not path:
+        raise InventoryError(f"--manifest expects <name>=<file>, got '{value}'")
+    return name, Path(path)
+
+
+def read_manifest(name: str, path: Path) -> list[dict]:
+    """Read the ``s00_register --take-objects`` manifest of dataset ``name``.
+
+    Raises:
+        OSError: The CSV cannot be read.
+        ValueError: A required column (``onp_object`` included) is missing.
+    """
+    return read_rows(path, MANIFEST_COLUMNS, f"{name} manifest")
+
+
+def take_check_lines(checked: int, flagged: list[dict]) -> list[str]:
+    """Summary lines of the take cross-check: counts, then one line per flagged take."""
+    lines = [f"onp takes checked: {checked}", f"onp takes without their object: {len(flagged)}"]
+    lines.extend(f"{t['dataset']} {t['video_id']} take {t['take_id']} ({t['object']}): "
+                 f"{t['instances']} instances in {t['reviewed_frames']} reviewed frames"
+                 for t in flagged)
+    return lines

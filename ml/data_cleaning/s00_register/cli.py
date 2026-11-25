@@ -18,6 +18,13 @@ video-level ``status`` (accepted / pending_label / excluded) with an
 (e.g. interior) is applied to every row of the run; ``--source`` and
 ``--name-regex`` override the profile.
 
+Own ``ONP`` takes: ``--take-objects`` reads a take table with ``take_id`` and
+``object_used`` (the filled ``recording_plan/shot_list.csv``) and adds the
+column ``onp_object`` (the declared object key, blank for other categories).
+An unknown object key, a take listed twice, an object on a non-ONP take or an
+ONP take without an object exits 2 with every error and writes nothing.
+Without the option the manifest has no ``onp_object`` column.
+
 Image sequences: with a profile whose ``input_kind`` is ``frames`` the input
 is a folder of images (``<segment>_frame_<N>.jpg``) and no ffprobe runs; each
 segment is one row (fps declared by the profile, size from the images,
@@ -38,12 +45,18 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections import Counter
 from pathlib import Path
 
+from ..common.csv_io import read_rows
 from ..common.profile import load_profile
 from .adapters.csv_manifest import write_manifest
 from .adapters.ffprobe_probe import probe_video
 from .application.build_manifest import build_manifest, summary_lines
+from .domain.take_objects import (
+    ONP_OBJECT_COLUMN, TAKE_OBJECT_COLUMNS, assign_onp_objects, parse_take_objects,
+)
+from .domain.video_record import COLUMNS
 from .ports import VideoProbe
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -71,6 +84,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="Regex with groups camera, location, subject (optional take); overrides the profile.")
     parser.add_argument("--strict", action="store_true",
                         help="Exit non-zero on ffprobe failures or duplicates.")
+    parser.add_argument("--take-objects", type=Path, default=None,
+                        help="Take table (take_id, object_used), e.g. the filled "
+                             "recording_plan/shot_list.csv: adds the onp_object column.")
     return parser.parse_args(argv)
 
 
@@ -83,7 +99,7 @@ def main(argv: list[str] | None = None, probe: VideoProbe = probe_video) -> int:
 
     Returns:
         Exit code: 0 ok, 1 strict failure (probe failures or duplicates),
-        2 invalid profile or input/output paths.
+        2 invalid profile, input/output paths or take objects.
     """
     args = parse_args(argv)
     try:
@@ -99,15 +115,42 @@ def main(argv: list[str] | None = None, probe: VideoProbe = probe_video) -> int:
     if output == root or root in output.parents:
         print("ERROR: output must not be inside the input root.", file=sys.stderr)
         return 2
+    take_objects = None
+    if args.take_objects is not None:
+        try:
+            table = read_rows(args.take_objects, TAKE_OBJECT_COLUMNS, "take objects")
+        except (OSError, ValueError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
+        take_objects, errors = parse_take_objects(table, str(args.take_objects))
+        if errors:
+            return _report(errors)
     rows, stats = build_manifest(
         root, args.source or profile.source, args.name_regex or profile.name_regex, probe=probe,
         environment=args.environment, profile=profile,
     )
+    columns = COLUMNS
+    if take_objects is not None:
+        errors = assign_onp_objects(rows, take_objects, str(args.take_objects))
+        if errors:
+            return _report(errors)
+        columns = COLUMNS + [ONP_OBJECT_COLUMN]
     print(f"profile: {profile.name}")
-    write_manifest(rows, output)
+    write_manifest(rows, output, columns)
     print_summary(rows, stats)
+    if take_objects is not None:
+        counts = dict(sorted(Counter(r[ONP_OBJECT_COLUMN] for r in rows
+                                     if r[ONP_OBJECT_COLUMN]).items()))
+        print(f"by onp_object: {counts}")
     print(f"manifest written to {output}")
     if args.strict and (stats["probe_failures"] or stats["duplicates"]):
         print("STRICT: failing (ffprobe failures or duplicates).", file=sys.stderr)
         return 1
     return 0
+
+
+def _report(errors: list[str]) -> int:
+    """Print every take-object error to stderr; return exit code 2."""
+    for error in errors:
+        print(f"ERROR: {error}", file=sys.stderr)
+    return 2
