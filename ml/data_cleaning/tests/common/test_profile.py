@@ -420,6 +420,18 @@ class ExcludedLabelsTest(unittest.TestCase):
                                           category_case_sensitive=False), "excluded_labels")
 
 
+class ShippedExclusionTest(unittest.TestCase):
+    def test_long_firearm_labels_of_every_shipped_profile(self):
+        expected = {
+            "uclm": {"Machine_Gun": "long_firearm", "Short_rifle": "long_firearm"},
+            "mock_attack": {"Short_rifle": "long_firearm"},
+            "own_recordings": {},
+        }
+        shipped = {path.stem: load_profile(path.stem).excluded_labels
+                   for path in PROFILES_DIR.glob("*.json")}
+        self.assertEqual(shipped, expected)
+
+
 class MockAttackProfileTest(unittest.TestCase):
     def test_shipped_mock_attack_profile(self):
         profile = load_profile("mock_attack")
@@ -432,8 +444,9 @@ class MockAttackProfileTest(unittest.TestCase):
         self.assertEqual(profile.frames.image_extensions, (".jpg",))
         self.assertEqual(profile.frames.fps, 2)
         self.assertEqual(profile.category_map, {
-            "Handgun": "arma_de_fuego", "Short_rifle": "arma_de_fuego", "Knife": "cuchillo",
+            "Handgun": "arma_de_fuego", "Knife": "cuchillo",
         })
+        self.assertEqual(profile.excluded_labels, {"Short_rifle": "long_firearm"})
         self.assertEqual(profile.default_category, "arma_de_fuego")
         self.assertEqual((profile.labels.format, profile.labels.location), ("voc", "beside_image"))
         self.assertEqual(profile.acceptance.min_fps, 2)

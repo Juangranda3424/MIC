@@ -19,7 +19,7 @@ User: "armas de fuego y cuchillos, pero las ermas de fuego, solo con pistolas pe
 ## Tasks
 
 - [x] T1 Add profile-driven exclusion of long firearm labels and apply it from registration to export, with tests.
-- [ ] T2 Update profiles, dataset cards and READMEs; report the `docs/PROC/` lines the user must update.
+- [x] T2 Update profiles, dataset cards and READMEs; report the `docs/PROC/` lines the user must update.
 
 ## Acceptance criteria
 
@@ -39,3 +39,12 @@ User: "armas de fuego y cuchillos, pero las ermas de fuego, solo con pistolas pe
 - T1 design: optional profile key `excluded_labels` (raw label -> reason), disjoint from `category_map`. `s00_register` excludes videos with an excluded raw label (so `s00_split` never assigns them and `s01_extract` never extracts them); `s05_import_labels` marks frames `excluded` (video label, or any box of an excluded label) with no boxes; `s06`, `s07`, `s08` skip them and `s07`/`s08`/`s10` report the counts. `s07`/`s08` require the new `exclusion_reason` column, so older label versions are rejected.
 - T1 freeze rule: a frozen test video that is now excluded still fails `s00_split`; the message names it. The freeze is never relaxed or rewritten automatically.
 - T1 RED: 923 tests, 12 failures and 14 errors (the new behaviour missing). GREEN: 923 tests OK.
+- T1 commit: `f69c6f0`.
+- T2: `uclm` excludes `Machine_Gun` and `Short_rifle`, `mock_attack` excludes `Short_rifle` (reason `long_firearm`); the built-in default map does the same; cards, READMEs and the recording plan updated. RED: 4 failures and 1 import error. GREEN: `python3 -m unittest discover -s ml/data_cleaning/tests -t .` -> 927 tests OK, including an end-to-end run (register to materialize) on synthetic Mock Attack data.
+
+## Pending for the user
+
+- UCLM frozen test: 33 of the 68 videos in `s00_split/config/split_groups.json` are `Machine_Gun`, so `s00_split` fails until the test is frozen again (`--unfreeze`, then `--freeze`, commit). From the local raw copy the new split is train 190 / val 33 / test 35 (258 videos).
+- `docs/PROC/PROC-01-limpieza-datos.md` lines to update: 49, 60, 64, 76, 79, 135-143 (add the `long_firearm` code), 159-163 (split table), 170 (68 frozen videos).
+- Regenerate existing outputs from `s00_register`; older label versions are rejected by `s07`/`s08`, but older materialized or exported datasets are not detected.
+- Mock Attack residual risk: frames without a `Short_rifle` box are kept even in segments that show a long firearm elsewhere (3089 frames without boxes sit in those segments).

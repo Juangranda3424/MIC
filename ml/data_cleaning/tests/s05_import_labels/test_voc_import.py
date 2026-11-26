@@ -41,7 +41,7 @@ class VocImportTest(unittest.TestCase):
         self.raw.mkdir()
         self.write(SEG_A, 1, [("Knife", (10, 20, 40, 60)), ("Handgun", (100, 100, 130, 150))])
         self.write(SEG_A, 2, [])
-        self.write(SEG_B, 1, [("Short_rifle", (1900, 1000, 1930, 1090))])  # past the frame edge
+        self.write(SEG_B, 1, [("Handgun", (1900, 1000, 1930, 1090))])  # past the frame edge
         self.manifest = [frames_manifest_row(SEG_A), frames_manifest_row(SEG_B)]
 
     def write(self, segment: str, n: int, objects, folder: Path | None = None) -> None:

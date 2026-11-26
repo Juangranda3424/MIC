@@ -1,12 +1,12 @@
 {
-  "title": "UCLM firearm detection frames (curated)",
+  "title": "UCLM handgun detection frames (curated)",
   "version": "v1",
   "sources": [
     {
       "name": "Action recognition and object detection dataset for firearm-related actions (UCLM)",
       "url_or_reference": "Mendeley Data, Ruiz-Santaquiteria et al. (2023); described in Ruiz-Santaquiteria et al. (2024), 'Firearm-related action recognition and object detection dataset for video surveillance systems'",
       "license": "CC BY-NC 3.0",
-      "notes": "Gun_Action_Recognition_Dataset: videos with COCO label.json beside each labelled video; boxes reused as they are (image_id = source_frame + 1). Non-commercial use only; attribute the authors."
+      "notes": "Gun_Action_Recognition_Dataset: videos with COCO label.json beside each labelled video; boxes reused as they are (image_id = source_frame + 1); Machine_Gun videos and any Short_rifle data are excluded. Non-commercial use only; attribute the authors."
     }
   ],
   "consent": null,
@@ -16,6 +16,8 @@
   "contact": "TODO",
   "anonymized": false,
   "known_limitations": [
+    "arma_de_fuego means handguns only: long firearms (Machine_Gun, Short_rifle) are excluded, so the dataset cannot train their detection.",
+    "The background share, tiny box share and per-split subject and camera figures below were measured before long firearms were excluded: check them against the quality gates and counts of this card.",
     "Subject V1 appears in every location and every split (val and test hold only V1; V2-V4 are in train only), so subject leakage between train, val and test cannot be avoided.",
     "Test holds only camera C1 videos from location P2; val holds only camera C1 from location P4: per-split camera and scene coverage is narrow (camera C2 is train only).",
     "Background frames (empty + negative) are far above the 0-10 % target in every split (about 52-66 %).",

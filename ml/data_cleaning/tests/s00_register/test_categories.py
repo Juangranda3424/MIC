@@ -6,6 +6,7 @@ import unittest
 
 from ml.data_cleaning.s00_register.domain.categories import (
     LABELED_CATEGORIES,
+    SOURCE_EXCLUDED_LABELS,
     UNIFIED_CATEGORIES,
     unify_category,
 )
@@ -15,13 +16,17 @@ class UnifyCategoryTest(unittest.TestCase):
     def test_dataset_labels(self):
         expected = {
             "Handgun": "arma_de_fuego",
-            "Machine_Gun": "arma_de_fuego",
-            "Short_rifle": "arma_de_fuego",
             "Knife": "cuchillo",
             "No_Gun": "sin_objeto",
         }
         for raw, unified in expected.items():
             self.assertEqual(unify_category(raw), unified, raw)
+
+    def test_long_firearm_labels_are_excluded_not_mapped(self):
+        self.assertEqual(SOURCE_EXCLUDED_LABELS, {"Machine_Gun": "long_firearm",
+                                                  "Short_rifle": "long_firearm"})
+        for raw in SOURCE_EXCLUDED_LABELS:
+            self.assertEqual(unify_category(raw), "", raw)
 
     def test_own_recording_codes(self):
         expected = {

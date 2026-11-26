@@ -42,7 +42,7 @@ The model is deployed on fixed surveillance cameras, so both cameras must look l
 | 16-19 | `ONP` | long_confuser | paraguas, escoba, baston, tripode: carry on the shoulder, lower it, extend it as if aiming |
 | 20 | `SO` | empty_hands | Walk and "aim" with the empty hand |
 
-The ONP takes use the same gesture as the weapon on purpose: the model must learn the object, not the movement. The long confusers stay even without a long weapon replica, because UCLM labels long guns (`Machine_Gun`).
+The ONP takes use the same gesture as the weapon on purpose: the model must learn the object, not the movement. The long confusers stay in the list as non-dangerous objects, although long firearms are out of scope and excluded from the public datasets (profile `excluded_labels`). Never record a long weapon replica: no name code or label would exclude it.
 
 Rotation, already applied in `shot_list.csv`: distance (near, medium, far) and direction (front, side, back turning) shift by one position per person, so every object is recorded at three distances and from three directions. Hand: `V01` right, `V02` left, `V03` alternates.
 

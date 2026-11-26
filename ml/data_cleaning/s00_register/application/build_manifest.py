@@ -17,7 +17,9 @@ from ..adapters.filesystem import (
     has_label_json, sha256_file, sha256_set, video_id_for,
 )
 from ..adapters.image_probe import probe_images
-from ..domain.categories import DEFAULT_RESOLUTION, SOURCE_CATEGORY_MAP, resolve_category
+from ..domain.categories import (
+    DEFAULT_RESOLUTION, SOURCE_CATEGORY_MAP, SOURCE_EXCLUDED_LABELS, resolve_category,
+)
 from ..domain.criteria import MIN_FPS, MIN_HEIGHT, MIN_WIDTH, evaluate_row
 from ..domain.naming import DEFAULT_NAME_REGEX, blank_metadata, parse_name
 from ..domain.video_record import VideoRecord
@@ -33,6 +35,7 @@ BUILT_IN_PROFILE = DatasetProfile.from_dict({
     "video_id_rule": {"generic_file_stem": GENERIC_FILE_STEM},
     "name_regex": DEFAULT_NAME_REGEX,
     "category_map": dict(SOURCE_CATEGORY_MAP),
+    "excluded_labels": dict(SOURCE_EXCLUDED_LABELS),
     "category_resolution": list(DEFAULT_RESOLUTION),
     "labels": {"format": "coco", "file_name": LABEL_FILE_NAME, "location": "beside_video"},
     "acceptance": {"min_width": MIN_WIDTH, "min_height": MIN_HEIGHT, "min_fps": MIN_FPS},

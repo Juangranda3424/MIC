@@ -3,8 +3,8 @@
 The unified categories themselves live in ``ml.data_cleaning.common.categories``
 and are re-exported here. Which raw labels map to them, and where the raw label
 is read from (top-level folder or name prefix), comes from the dataset profile;
-the defaults below are the built-in map used when no profile is given (UCLM
-class folders plus own-recording name codes).
+the defaults below are the built-in map and excluded labels used when no
+profile is given (UCLM class folders plus own-recording name codes).
 """
 
 from __future__ import annotations
@@ -23,15 +23,13 @@ from ...common.categories import (
 
 __all__ = [
     "ARMA_DE_FUEGO", "CUCHILLO", "DEFAULT_RESOLUTION", "LABELED_CATEGORIES",
-    "OBJETO_NO_PELIGROSO", "SIN_OBJETO", "SOURCE_CATEGORY_MAP", "UNIFIED_CATEGORIES",
-    "name_prefix", "resolve_category", "unify_category",
+    "OBJETO_NO_PELIGROSO", "SIN_OBJETO", "SOURCE_CATEGORY_MAP", "SOURCE_EXCLUDED_LABELS",
+    "UNIFIED_CATEGORIES", "name_prefix", "resolve_category", "unify_category",
 ]
 
 SOURCE_CATEGORY_MAP: dict[str, str] = {
     # Public dataset class labels (UCLM, Mock Attack).
     "Handgun": ARMA_DE_FUEGO,
-    "Machine_Gun": ARMA_DE_FUEGO,
-    "Short_rifle": ARMA_DE_FUEGO,
     "Knife": CUCHILLO,
     "No_Gun": SIN_OBJETO,
     # Own-recording name codes (``<code>_C01_P003_V02_T004``).
@@ -39,6 +37,11 @@ SOURCE_CATEGORY_MAP: dict[str, str] = {
     "CU": CUCHILLO,
     "ONP": OBJETO_NO_PELIGROSO,
     "SO": SIN_OBJETO,
+}
+SOURCE_EXCLUDED_LABELS: dict[str, str] = {
+    # Long firearms: the model detects only handguns and knives.
+    "Machine_Gun": "long_firearm",
+    "Short_rifle": "long_firearm",
 }
 DEFAULT_RESOLUTION = ("folder", "name_prefix")
 
