@@ -41,6 +41,7 @@ User: "armas de fuego y cuchillos, pero las ermas de fuego, solo con pistolas pe
 - T1 RED: 923 tests, 12 failures and 14 errors (the new behaviour missing). GREEN: 923 tests OK.
 - T1 commit: `f69c6f0`.
 - T2: `uclm` excludes `Machine_Gun` and `Short_rifle`, `mock_attack` excludes `Short_rifle` (reason `long_firearm`); the built-in default map does the same; cards, READMEs and the recording plan updated. RED: 4 failures and 1 import error. GREEN: `python3 -m unittest discover -s ml/data_cleaning/tests -t .` -> 927 tests OK, including an end-to-end run (register to materialize) on synthetic Mock Attack data.
+- T2 commit: `d88df17`. Changed lines outside `odd/` (additions + deletions): 1126 for both tasks, above the 400 line delivery budget, mostly tests; PR slicing is the user's decision (`ask-on-risk`).
 
 ## Pending for the user
 
