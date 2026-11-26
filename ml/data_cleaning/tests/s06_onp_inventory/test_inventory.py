@@ -100,6 +100,12 @@ class BuildInventoryTest(unittest.TestCase):
         self.assertEqual(totals["minimums"], DEFAULT_MINIMUMS)
         self.assertEqual(totals["cells_below_minimum"], 39)
 
+    def test_excluded_frames_are_not_reviewed_frames(self):
+        dataset = DatasetLabels("uclm", [frame_row("f1"),
+                                         frame_row("f2", label_state="excluded", box_count=0)], [])
+        result = build_inventory([dataset], dict(DEFAULT_MINIMUMS))
+        self.assertEqual(result.totals["reviewed_frames"]["uclm"]["train"], 1)
+
     def test_default_minimums(self):
         self.assertEqual(DEFAULT_MINIMUMS, {"train": 30, "val": 10, "test": 10})
 

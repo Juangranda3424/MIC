@@ -8,6 +8,10 @@ background share, box geometry, lighting, optional background complexity
 ``objeto_no_peligroso`` / weapon box overlaps (IoU threshold in the config), and
 evaluates the team's gates (``config/quality_gates.json``).
 
+Frames labelled ``excluded`` (profile ``excluded_labels``) are only counted
+by reason (``counts.excluded``) and take part in no metric or check; a labels
+version without the ``exclusion_reason`` column is rejected (exit 2).
+
 Outputs ``metrics.json`` and ``quality_report.html`` (self-contained) in
 ``--output-dir`` (default ``ml/datasets/reports/<labels version>``); both are
 written even when a gate fails.

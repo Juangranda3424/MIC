@@ -14,7 +14,7 @@ INDEX_COLUMNS = ["frame_id", "video_id", "split", "category", "location_id", "ca
 MANIFEST_COLUMNS = ["video_id", "category", "camera_id", "location_id", "subject_id"]
 ASSIGNMENT_COLUMNS = ["video_id", "location_id", "subject_id", "camera_id", "split"]
 LABEL_FRAME_COLUMNS = ["frame_id", "video_id", "split", "category", "label_state",
-                       "box_count", "source"]
+                       "box_count", "source", "exclusion_reason"]
 BOX_COLUMNS = ["box_id", "frame_id", "video_id", "split", "class_name", "x_min", "y_min",
                "width", "height", "img_width", "img_height", "source_annotation_id", "clipped"]
 REDUNDANCY_COLUMNS = ["frame_id", "video_id", "split", "redundant", "selected"]

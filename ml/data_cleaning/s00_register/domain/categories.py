@@ -18,6 +18,7 @@ from ...common.categories import (
     OBJETO_NO_PELIGROSO,
     SIN_OBJETO,
     UNIFIED_CATEGORIES,
+    excluded_reason,
 )
 
 __all__ = [
@@ -73,7 +74,7 @@ def name_prefix(video_id: str) -> str:
 def resolve_category(
     folder: str, video_id: str, category_map: Mapping[str, str] = SOURCE_CATEGORY_MAP,
     resolution: Sequence[str] = DEFAULT_RESOLUTION, case_sensitive: bool = True,
-    default_category: str | None = None,
+    default_category: str | None = None, excluded_labels: Mapping[str, str] | None = None,
 ) -> tuple[str, str]:
     """Resolve the raw and unified category of one video.
 
@@ -89,14 +90,20 @@ def resolve_category(
         case_sensitive: When False, labels are compared case-insensitively.
         default_category: Unified category used when no candidate maps
             (from the profile; None keeps the category blank).
+        excluded_labels: Raw label → exclusion reason (from the profile). Any
+            excluded candidate wins over mapped ones and the default.
 
     Returns:
         ``(source_category, category)``. When nothing maps, ``category`` is
         ``default_category`` (``""`` when None) and ``source_category`` keeps
-        the first non-blank candidate for traceability.
+        the first non-blank candidate for traceability. An excluded video
+        gives ``(excluded raw label, "")``.
     """
     values = {"folder": folder, "name_prefix": name_prefix(video_id)}
     candidates = [values[step] for step in resolution]
+    for raw in candidates:
+        if excluded_reason(raw, excluded_labels or {}, case_sensitive):
+            return raw, ""
     for raw in candidates:
         unified = unify_category(raw, category_map, case_sensitive)
         if unified:

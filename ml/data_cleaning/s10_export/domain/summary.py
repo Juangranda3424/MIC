@@ -3,7 +3,7 @@
 ``count_index``: images per split x label state and boxes per class, from
 ``materialized_index.csv``. ``capture_summary``: cameras, locations, subjects,
 resolutions and frame rates of the videos that made it into the dataset,
-from the stage-0 manifest.
+from the stage-0 manifest, plus the videos excluded at registration by reason.
 """
 
 from __future__ import annotations
@@ -46,7 +46,11 @@ def _sorted(counter: Counter) -> dict[str, int]:
 
 
 def capture_summary(manifest_rows: Iterable[dict], video_ids: set[str]) -> dict:
-    """Summarize capture conditions of ``video_ids`` from the manifest rows."""
+    """Summarize capture conditions of ``video_ids`` from the manifest rows.
+
+    ``excluded_videos`` counts every ``excluded`` manifest row by reason.
+    """
+    manifest_rows = list(manifest_rows)
     rows = [row for row in manifest_rows if row["video_id"] in video_ids]
     return {
         "videos": len(rows),
@@ -56,4 +60,7 @@ def capture_summary(manifest_rows: Iterable[dict], video_ids: set[str]) -> dict:
         "subjects": _sorted(Counter(row["subject_id"] or "unknown" for row in rows)),
         "resolutions": _sorted(Counter(f"{row['width']}x{row['height']}" for row in rows)),
         "fps": _sorted(Counter(_fps_text(row["fps"]) for row in rows)),
+        "excluded_videos": _sorted(Counter(
+            row.get("exclusion_reason") or "unknown" for row in manifest_rows
+            if row.get("status") == "excluded")),
     }

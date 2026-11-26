@@ -15,7 +15,8 @@ from ml.data_cleaning.s05_import_labels.application.import_labels import build_m
 from ml.data_cleaning.s05_import_labels.cli import main
 
 from .helpers import (
-    INDEX_COLUMNS, MANIFEST_COLUMNS, index_row, onp_review, read_csv, voc_xml, write_csv,
+    INDEX_COLUMNS, MANIFEST_COLUMNS, excluding_profile, index_row, onp_review, read_csv, voc_xml,
+    write_csv,
 )
 
 SEG_A = "Cam1-From09-23-00To10-03-25_Segment_0_x264"
@@ -25,7 +26,7 @@ FULL_HD = (1920, 1080)
 
 def frames_manifest_row(video_id: str, rel_path: str = ".") -> dict:
     return {"video_id": video_id, "category": "arma_de_fuego", "rel_path": rel_path,
-            "status": "accepted"}
+            "status": "accepted", "source_category": ""}
 
 
 def hd_row(video_id: str, n: int, split: str = "train") -> dict:
@@ -118,6 +119,32 @@ class VocCliTest(unittest.TestCase):
             self.assertEqual(meta["profile"], "mock_attack")
             self.assertIn("cuchillo 1", stdout.getvalue())
             self.assertEqual(sorted(p.name for p in raw.iterdir()), before)
+
+
+class VocExclusionTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+
+    def write(self, frame: int, objects) -> None:
+        path = self.root / f"{SEG_A}_frame_{frame}.xml"
+        path.write_text(voc_xml((1920, 1080), objects), encoding="utf-8")
+
+    def test_only_frames_with_a_short_rifle_are_excluded(self):
+        box = (10, 10, 60, 60)
+        self.write(1, [("Handgun", box), ("Short_rifle", box)])
+        self.write(2, [("Short_rifle", box)])
+        self.write(3, [("Handgun", box)])
+        self.write(4, [])
+        index = [index_row(SEG_A, n, width=1920, height=1080) for n in range(1, 5)]
+        result = import_labels(index, [frames_manifest_row(SEG_A)], self.root,
+                               excluding_profile("mock_attack"), read_voc, find_voc_files,
+                               onp_review(index))
+        self.assertEqual([r["label_state"] for r in result.frames],
+                         ["excluded", "excluded", "positive", "empty"])
+        self.assertEqual([b["original_class"] for b in result.boxes], ["Handgun"])
+        self.assertEqual(result.errors, [])
 
 
 if __name__ == "__main__":

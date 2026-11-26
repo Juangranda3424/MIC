@@ -51,7 +51,7 @@ class ImportLabelsTest(unittest.TestCase):
         self.assertEqual(result.frames[0], {
             "frame_id": f"{GUN}_f00000", "video_id": GUN, "split": "val",
             "category": "arma_de_fuego", "label_state": "positive", "box_count": "1",
-            "source": "coco:label.json",
+            "source": "coco:label.json", "exclusion_reason": "",
         })
         self.assertEqual((result.clipped, result.dropped), (1, 0))
 
@@ -126,7 +126,8 @@ class ImportLabelsTest(unittest.TestCase):
 
     def test_columns(self):
         self.assertEqual(FRAME_COLUMNS, ["frame_id", "video_id", "split", "category",
-                                         "label_state", "box_count", "source"])
+                                         "label_state", "box_count", "source",
+                                     "exclusion_reason"])
         self.assertEqual(BOX_COLUMNS, ["box_id", "frame_id", "video_id", "split", "class_name",
                                        "x_min", "y_min", "width", "height", "img_width",
                                        "img_height", "source_annotation_id", "clipped",

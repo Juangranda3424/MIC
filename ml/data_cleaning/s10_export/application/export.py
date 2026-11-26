@@ -165,6 +165,9 @@ def _labels_parameters(labels: dict) -> str:
     inputs = labels.get("inputs") or {}
     if inputs.get("onp_review"):
         text += f", onp reviewed frames {inputs.get('onp_reviewed_frames')}"
+    excluded = (labels.get("excluded") or {}).get("by_reason")
+    if excluded:
+        text += f", excluded frames {', '.join(f'{k} {v}' for k, v in excluded.items())}"
     by_source = (labels.get("boxes") or {}).get("by_source")
     if by_source:
         text += f", boxes by source {', '.join(f'{k} {v}' for k, v in by_source.items())}"

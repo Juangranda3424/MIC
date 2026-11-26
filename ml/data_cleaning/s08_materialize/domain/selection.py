@@ -6,11 +6,15 @@ must be ready to train on: a ``positive``, ``empty`` or ``negative`` label
 state, boxes consistent with that state, known detection classes and a split
 equal to the frozen assignment. Anything else is a blocking issue: the stage
 lists them all and writes nothing.
+
+A kept frame whose label state is ``excluded`` (profile ``excluded_labels``,
+set by ``s05_import_labels``) is never selected: it gets no image and no label
+file, and is counted by its exclusion reason.
 """
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 from ...common.categories import DETECTION_CLASSES
@@ -18,6 +22,7 @@ from .errors import MaterializeError
 
 VALID_STATES = ("positive", "empty", "negative")
 BLOCKING_STATES = ("unlabeled", "missing_in_labels")
+EXCLUDED = "excluded"
 
 
 @dataclass(frozen=True)
@@ -48,11 +53,13 @@ class SelectedFrame:
 
 @dataclass
 class Selection:
-    """Selected frames (index order), blocking issues ``(frame_id, reason)`` and skip counts."""
+    """Selected frames (index order), blocking issues ``(frame_id, reason)``, skip
+    counts and excluded frames by exclusion reason."""
 
     frames: list[SelectedFrame]
     errors: list[tuple[str, str]]
     skipped: dict[str, int]
+    excluded: dict[str, int] = field(default_factory=dict)
 
 
 def select_frames(index_rows: list[dict], label_rows: list[dict], box_rows: list[dict],
@@ -80,10 +87,15 @@ def select_frames(index_rows: list[dict], label_rows: list[dict], box_rows: list
     frames: list[SelectedFrame] = []
     errors: list[tuple[str, str]] = []
     skipped = {"not_kept": 0, "not_selected": 0}
+    excluded: Counter = Counter()
     for row in index_rows:
         frame_id = row["frame_id"]
         if row["status"] != "kept":
             skipped["not_kept"] += 1
+            continue
+        label = labels.get(frame_id)
+        if label is not None and label["label_state"] == EXCLUDED:
+            excluded[label["exclusion_reason"] or "(blank)"] += 1
             continue
         if selected is not None:
             if frame_id not in selected:
@@ -105,7 +117,7 @@ def select_frames(index_rows: list[dict], label_rows: list[dict], box_rows: list
             boxes=tuple(_box(b) for b in boxes.get(frame_id, [])),
             groups={key: (row[key] if key in row else video.get(key, "")).strip()
                     for key in group_keys}))
-    return Selection(frames, errors, skipped)
+    return Selection(frames, errors, skipped, dict(sorted(excluded.items())))
 
 
 def _issue(row: dict, label: dict | None, boxes: list[dict],

@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from ..domain.assignment import (
     assign_rows, check_category_coverage, check_frozen_test, check_hash_leakage,
-    leakage_warnings, snapshot_test_set,
+    excluded_videos, leakage_warnings, snapshot_test_set,
 )
 from ..domain.config import SPLITS, SplitConfig
 
@@ -20,6 +20,7 @@ class SplitResult:
     rows: list[dict]
     skipped: dict
     warnings: list[str]
+    excluded: dict = field(default_factory=dict)  # video_id -> exclusion reason
 
 
 def assign_splits(manifest_rows: Iterable[Mapping], config: SplitConfig) -> SplitResult:
@@ -38,11 +39,13 @@ def assign_splits(manifest_rows: Iterable[Mapping], config: SplitConfig) -> Spli
     Raises:
         SplitError: The first failing check.
     """
+    manifest_rows = list(manifest_rows)
     assigned, skipped = assign_rows(manifest_rows, config)
+    excluded = excluded_videos(manifest_rows)
     check_category_coverage(assigned)
     check_hash_leakage(assigned)
-    check_frozen_test(assigned, config)
-    return SplitResult(assigned, skipped, leakage_warnings(assigned))
+    check_frozen_test(assigned, config, excluded)
+    return SplitResult(assigned, skipped, leakage_warnings(assigned), excluded)
 
 
 def freeze_test(config: SplitConfig, result: SplitResult) -> SplitConfig:
@@ -58,12 +61,15 @@ def unfreeze_test(config: SplitConfig) -> SplitConfig:
 def summary_lines(result: SplitResult) -> list[str]:
     """Return the human-readable run summary, one line per item.
 
-    Lines: assigned total, skipped counts, videos and percentage per split,
-    and per split x category counts.
+    Lines: assigned total, skipped counts (and excluded videos by reason),
+    videos and percentage per split, and per split x category counts.
     """
     total = len(result.rows)
     per_split = Counter(r["split"] for r in result.rows)
     lines = [f"assigned: {total}", f"skipped (not assignable): {result.skipped}"]
+    if result.excluded:
+        reasons = Counter(result.excluded.values())
+        lines.append(f"excluded by reason: {dict(sorted(reasons.items()))}")
     for split in SPLITS:
         share = 100 * per_split[split] / total if total else 0.0
         lines.append(f"{split}: {per_split[split]} ({share:.1f}%)")

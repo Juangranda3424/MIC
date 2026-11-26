@@ -18,7 +18,8 @@ SCHEMA_VERSION = 1
 INDEX_COLUMNS = ["frame_id", "video_id", "split", "rel_path", "width", "height", "status"]
 MANIFEST_COLUMNS = ["video_id"]
 ASSIGNMENT_COLUMNS = ["video_id", "split"]
-LABEL_FRAME_COLUMNS = ["frame_id", "label_state", "box_count"]
+# exclusion_reason is required so labels written before exclusions are rejected
+LABEL_FRAME_COLUMNS = ["frame_id", "label_state", "box_count", "exclusion_reason"]
 BOX_COLUMNS = ["frame_id", "class_name", "x_min", "y_min", "width", "height"]
 REDUNDANCY_COLUMNS = ["frame_id", "selected"]
 OUTPUT_COLUMNS = (["frame_id", "video_id", "split", "label_state", "box_count"]
@@ -129,6 +130,7 @@ def build_report(plan: Plan, config: MaterializeConfig, mode: str, sources: dict
         "inputs": sources,
         "config": config.to_dict(),
         "selection": {"selected": len(selection.frames), "skipped": selection.skipped,
+                      "excluded": selection.excluded,
                       "errors": [{"frame_id": f, "reason": r} for f, r in selection.errors]},
         "classes": list(DETECTION_CLASSES),
         "counts": split_counts(selection.frames),
@@ -153,6 +155,10 @@ def summary_lines(plan: Plan) -> list[str]:
     lines = [f"selected {len(plan.selection.frames)} frames "
              f"(skipped: {plan.selection.skipped['not_kept']} not kept, "
              f"{plan.selection.skipped['not_selected']} not selected by redundancy)"]
+    excluded = plan.selection.excluded
+    if excluded:
+        reasons = ", ".join(f"{k} {v}" for k, v in excluded.items())
+        lines.append(f"excluded: {sum(excluded.values())} frames ({reasons})")
     for split, entry in split_counts(plan.selection.frames).items():
         boxes = ", ".join(f"{k} {v}" for k, v in entry["boxes"].items()) or "no boxes"
         lines.append(f"  {split}: {entry['images']} images (positive {entry['positive']}, "

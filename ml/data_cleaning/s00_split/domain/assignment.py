@@ -103,8 +103,18 @@ def snapshot_test_set(assigned: Iterable[Mapping]) -> tuple[FrozenVideo, ...]:
     ))
 
 
-def check_frozen_test(assigned: list[Mapping], config: SplitConfig) -> None:
+def excluded_videos(rows: Iterable[Mapping]) -> dict[str, str]:
+    """Return ``{video_id: exclusion_reason}`` of the excluded manifest rows."""
+    return {row["video_id"]: row.get("exclusion_reason") or BLANK
+            for row in rows if row.get("status") == "excluded"}
+
+
+def check_frozen_test(assigned: list[Mapping], config: SplitConfig,
+                      excluded: Mapping[str, str] | None = None) -> None:
     """Require the computed test set to equal the frozen one, when frozen.
+
+    ``excluded`` (``excluded_videos``) only explains a failure: a frozen video
+    that is now excluded still fails the check, the freeze is never relaxed.
 
     Raises:
         SplitError: The test set differs (added, removed or re-hashed videos);
@@ -118,9 +128,15 @@ def check_frozen_test(assigned: list[Mapping], config: SplitConfig) -> None:
         return
     added = sorted(v.video_id for v in current - frozen)
     removed = sorted(v.video_id for v in frozen - current)
+    by_reason: dict[str, list[str]] = defaultdict(list)
+    for video_id in removed:
+        if video_id in (excluded or {}):
+            by_reason[excluded[video_id]].append(video_id)
+    detail = "".join(f" Frozen videos excluded in the manifest: {reason} {ids}."
+                     for reason, ids in sorted(by_reason.items()))
     raise SplitError(
         f"test set differs from the frozen test (new or changed: {added or 'none'}; "
-        f"missing or changed: {removed or 'none'}). Fix the data, or run with "
+        f"missing or changed: {removed or 'none'}).{detail} Fix the data, or run with "
         "--unfreeze to clear the freeze explicitly and --freeze again."
     )
 
