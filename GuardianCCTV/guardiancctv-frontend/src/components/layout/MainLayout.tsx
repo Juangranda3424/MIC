@@ -41,7 +41,7 @@ export const MainLayout = () => {
         {
             label: 'Cámaras',
             icon: 'pi pi-video',
-            command: () => navigate('/'),
+            command: () => navigate('/dashboard'),
         },
         {
             label: 'Historial de Alertas',

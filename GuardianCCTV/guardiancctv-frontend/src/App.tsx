@@ -7,12 +7,14 @@ import { CamerasLayout } from "./components/layout/CamerasLayout";
 import { SecurityAccess } from "./components/layout/SecurityAccess";
 import { AlertsLayout } from "./components/layout/AlertsLayout";
 import { Unauthorized } from "./components/layout/Unauthorized";
+import Landing from "./features/landing/Landing";
 import { ROLES } from "./config/constants";
 
 function App() {
   return (
     <Routes>
       {/* RUTAS PÚBLICAS */}
+      <Route path="/" element={<Landing />} />
       <Route path="/login" element={<FormLogin />} />
       <Route path="/unauthorized" element={<Unauthorized />} />
 
@@ -22,7 +24,7 @@ function App() {
         {/* Cualquier usuario autenticado */}
         <Route element={<RequireAuth />}>
           <Route element={<MainLayout />}>
-            <Route path="/" element={<CamerasLayout />} />
+            <Route path="/dashboard" element={<CamerasLayout />} />
           </Route>
         </Route>
 
