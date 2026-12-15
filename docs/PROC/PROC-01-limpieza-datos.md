@@ -14,7 +14,7 @@ En base al estudio realizado de los trabajos revisados se toman como referencia 
 
 ## Clasificación de videos por entorno
 
-Antes de limpiar cada fotograma se debe hacer un inventario de todos los videos.Para cada video es importante registrar las condiciones en la que se tomaron tales como el lugar, clima, cámara, tipo de escena, persona y toma. Se reúnen todos estos datos en un documento único, para que así se tenga referencia de cada fotograma y etiqueta, sobre todo poder para poder repartir los datos por grupos.
+Antes de limpiar cada fotograma se debe hacer un inventario de todos los videos.Para cada video es importante registrar las condiciones en la que se tomaron tales como el lugar, iluminación, cámara, tipo de escena, persona y toma. Se reúnen todos estos datos en un documento único, para que así se tenga referencia de cada fotograma y etiqueta, sobre todo poder para poder repartir los datos por grupos.
 En la detección submarina Folkman et al. (2025) señalan que dividir al azar los fotogramas de una misma grabación entre el entrenamiento y las prueba puede sobrestimar la precisión, ya que las condiciones de captura cambian con el tiempo y el lugar.Por eso proponen dividir por dominios, es decir por grupos de imágenes que compartan condiciones de capturas.El dataset UCLM sigue el mismo criterio, pues recomienda ubicaciones distintas para entrenar y para probar, con la finalidad de detectar el sobreajuste a lugares específico(Ruiz-Santaquiteria et al., 2024).
 <<
 El perfilado, por su parte, mide el entorno de adquisición, una de las cuatro dimensiones de calidad de un dataset que proponen Zhu et al. (2026) para detección industrial, junto con la calidad de imagen, la escala y la anotación. Por ejemplo, el brillo medio de cada video permite contrastar la etiqueta día/noche con una medición, de forma análoga a su índice de estabilidad de iluminación (Zhu et al., 2026, p. 7)
@@ -22,27 +22,25 @@ El perfilado, por su parte, mide el entorno de adquisición, una de las cuatro d
 
 Como punto de partida para la limpieza de datos se opto por clasificar los videos según  diferentes condiciones de captura. Se sigue el mismo esquema de datasets de UCLM, que identifica cada video por cámara,ubicación y sujeto(Ruiz-Santaquiteria et al., 2024)
 
-Se tomó 5 lugares diferentes en entornos que varíen entre campus universitarios,parqueaderos, aulas de clase, pasillos y cuartos; lugares que simulen en su mayoría los entornos donde estarán instaladas las cámaras. En un conjunto garbado con las cámaras CCTV e una universidad durante un ataque simulado , Salazar González et al. (2023) reportan 14,6 AP frente a 68,3 AP en el dataset de Olmos et al. Asocian esa caída a dificultades ausentes en otros datasets, como distancias mayores a 7 m, poses del arma, oclusiones y cambios de luz.
+Se tomaron 4 lugares diferentes del campus universitario: una entrada o pasillo, un patio, un área verde y un parqueadero; lugares que simulen en su mayoría los entornos donde estarán instaladas las cámaras. En un conjunto garbado con las cámaras CCTV e una universidad durante un ataque simulado , Salazar González et al. (2023) reportan 14,6 AP frente a 68,3 AP en el dataset de Olmos et al. Asocian esa caída a dificultades ausentes en otros datasets, como distancias mayores a 7 m, poses del arma, oclusiones y cambios de luz.
 
-Respecto a las condiciones exteriores se consideran día, noche y lluvia. Los datasets de armas existentes varían poco en estas condiciones, UCLM solo distingue dos niveles de brillo y declara que no se contemplaron otras condiciones experimentales (Ruiz-Santaquiteria et al., 2024).ACF se grabó de día, con clima soleado y nublado, y sus autores advierten que la detección puede fallar en otros entornos (Hnoohom et al., 2022) y como parte de otras investigaciones se firma que la detección de armas en escenas nocturnas u oscuras ha recibido poca atención (Yadav et al., 2024).
+Respecto a las condiciones exteriores se consideran día y noche. Los datasets de armas existentes varían poco en estas condiciones, UCLM solo distingue dos niveles de brillo y declara que no se contemplaron otras condiciones experimentales (Ruiz-Santaquiteria et al., 2024).ACF se grabó de día, con clima soleado y nublado, y sus autores advierten que la detección puede fallar en otros entornos (Hnoohom et al., 2022) y como parte de otras investigaciones se firma que la detección de armas en escenas nocturnas u oscuras ha recibido poca atención (Yadav et al., 2024).
 
-Como complemento los datasets que cubras estos ambiente (dia, noche y lluvia) serán incorporados por grabaciones propias.
+Como complemento los datasets que cubras estos ambiente (dia y noche) serán incorporados por grabaciones propias.
 
-Para la toma de datos y pruebas se va a usar N tipos de cámaras de tipo --- que son las mas usadas en Ecuador a demás cuentas con funcionalidades que nos ayudan a ver el rendimiento al modelo como conexion a internet para trasmisión de video.
+Para la toma de datos se usan dos teléfonos celulares, uno por persona, montados como cámara fija para simular una cámara de videovigilancia: entre 2,5 y 3 m de altura, con inclinación descendente de 30–35°, encuadre fijo durante todo el lugar, resolución de 1920×1080 a 30 fps y compresión H.264. Las características que siguen corresponden a las cámaras del sistema en funcionamiento.
 Dentro de las caractiristicas dels sitema se buscó cámaras de videovigilancia de uso doméstico con resolución de 2 MP (1920×1080), lente de 4 mm, entre 15 y 30 fps, compresión H.264 y visión nocturna infrarroja. El video se obtiene en tiempo real mediante RTSP en la red local. Las cámaras se instalan entre 2,5 y 3 m de altura con inclinación descendente de 30–35°. Quedan fuera del alcance las cámaras que solo transmiten por la nube del fabricante, las cámaras térmicas y las PTZ en movimiento.
 
 
-Tipos de escena y participantes. Se definieron cuatro tipos de escena según lo que porta la persona: pistola, cuchillo, objeto no peligroso y sin objeto. Los objetos no peligrosos buscan reducir los falsos positivos con objetos que se parecen a un arma. Bhatti et al. (2021) incluyeron teléfonos celulares, billeteras, detectores de metales y palos selfi como objetos de confusión en la clase “no pistola”. Todo esto da lugar a [N] videos, repartidos en [n] tomas a lo largo de [N] días. El total resulta de multiplicar lugares × condiciones × cámaras × tipos de escena × personas × tomas.
+Tipos de escena y participantes. Se definieron cuatro tipos de escena según lo que porta la persona: pistola, cuchillo, objeto no peligroso y sin objeto. Los objetos no peligrosos buscan reducir los falsos positivos con objetos que se parecen a un arma. Bhatti et al. (2021) incluyeron teléfonos celulares, billeteras, detectores de metales y palos selfi como objetos de confusión en la clase “no pistola”. Participan dos personas y cada una graba sola dos lugares, de día y de noche. En cada toma la persona camina desde lejos (10–12 m) hasta cerca (3–4 m) con el objeto visible al menos 5 s. Todo esto da lugar a 152 videos, uno por toma (36 de pistola, 36 de cuchillo, 72 de objeto no peligroso y 8 sin objeto), a lo largo de [N] días.
 
 Escenarios
 
 Con lo anterior se construyen los siguientes escenarios de grabación en exteriores, cada uno en campus universitario y en parqueadero:
 
-Escenario	Iluminación	Clima
-1	Día	Sin lluvia
-2	Noche	Sin lluvia
-3	Día	Lluvia
-4	Noche	Lluvia
+Escenario	Iluminación
+1	Día
+2	Noche
 
 Para los casos que las grabaciones propias no cubren, se incorpora el dataset Firearm-related action recognition and object detection dataset for video surveillance systems (UCLM) (Ruiz-Santaquiteria et al., 2024), disponible en Mendeley Data (Ruiz-Santaquiteria et al., 2023). El objetivo es ampliar la variedad de entornos. Según sus autores, el conjunto de datos cuenta con las siguientes condiciones:
 
@@ -51,7 +49,7 @@ Para los casos que las grabaciones propias no cubren, se incorpora el dataset Fi
 Cuadros delimitadores anotados manualmente por un experto en formato COCO-JSON (la categoría No_Gun no tiene anotaciones). Los rostros están anonimizados con un filtro gaussiano, lo que afecta los puntos de la cabeza pero casi no altera hombros, codos ni muñecas.
 Ninguna otra condición experimental además del brillo. Los autores reconocen un posible sesgo, porque el conjunto se centra en acciones con armas de fuego en escuelas.
 
-Las grabaciones propias y UCLM se combinan para el entrenamiento. UCLM aporta ubicaciones, cámaras y sujetos adicionales, y las grabaciones propias añaden cuchillos, escenas nocturnas y lluvia, que UCLM no contempla. La partición entre entrenamiento y prueba se hará por lugar y por persona, siguiendo la recomendación de UCLM de probar en ubicaciones no vistas (Ruiz-Santaquiteria et al., 2024) y el criterio de dividir por dominios (Folkman et al., 2025).
+Las grabaciones propias y UCLM se combinan para el entrenamiento. UCLM aporta ubicaciones, cámaras y sujetos adicionales, y las grabaciones propias añaden cuchillos y escenas nocturnas, que UCLM no contempla. La partición entre entrenamiento y prueba se hará por lugar y por persona: una persona graba los lugares de entrenamiento y la otra los de validación y prueba, siguiendo la recomendación de UCLM de probar en ubicaciones no vistas (Ruiz-Santaquiteria et al., 2024) y el criterio de dividir por dominios (Folkman et al., 2025).
 
 
 
@@ -95,10 +93,6 @@ Se definieron tres clases: arma de fuego, cuchillo y objeto no peligroso. La cla
 | Tarjeta | Arma corta | YOLOE | |
 | Secador | Arma corta | YOLO (COCO) | |
 | Taladro | Arma corta | YOLOE | |
-| Paraguas | Arma larga | YOLO (COCO) | |
-| Escoba | Arma larga | YOLOE | |
-| Bastón | Arma larga | YOLOE | |
-| Trípode | Arma larga | YOLOE | |
 
 De acuerdo con Ultralytics (s. f.-a), "todas las instancias de todas las clases en todas las imágenes deben estar etiquetadas", por lo que cada imagen se anotó de forma completa: se etiquetó toda instancia de un objeto de la lista presente en la imagen, esté o no en manos de una persona. Además, se incorporó un ___ % de imágenes de fondo, dentro del rango de 0 a 10 % recomendado por la misma guía. Estas imágenes son escenas reales sin ninguna instancia de las tres clases, se incluyen sin etiquetas y su función es reducir los falsos positivos.
 
@@ -144,7 +138,7 @@ Antes de extraer frames se registra una fila por video en el `manifest.csv` (eta
 | `subject_id` | Persona que aparece (V1..V4) | Revisar el desbalance entre personas (V1 tiene 262 videos, V3 y V4 solo 25) |
 | `source` | Origen del video (dataset público o grabación propia) | Mantener la trazabilidad de la procedencia |
 | `license_or_consent` | Licencia del dataset público (por ejemplo `CC BY-NC 3.0`) o referencia al consentimiento de la grabación propia | Usar solo videos con permiso documentado; se asigna por ejecución con `--license` |
-| `environment` | Condición de captura (iluminación y clima) | Verificar variedad de condiciones, clave para que el modelo generalice |
+| `environment` | Condición de captura (iluminación) | Verificar variedad de condiciones, clave para que el modelo generalice |
 | `has_label_json` | Indica si el video trae etiquetas COCO (`label.json`) | Separar videos ya etiquetados de los que solo traen video |
 | `duplicate_of` | `video_id` del video idéntico, si existe | Excluir duplicados sin borrar el original |
 | `fps` | Fotogramas por segundo (ffprobe) | Verificar el criterio `low_fps` |
@@ -203,6 +197,8 @@ Limitaciones:
 
 - La persona V1 aparece en los cinco lugares, por lo que con UCLM no es posible separar los conjuntos por persona además de por lugar.
 - El conjunto de prueba solo contiene videos de la cámara C1; la cámara C2 solo está en entrenamiento.
+- En las grabaciones propias solo participan dos personas, y persona, celular y conjunto quedan ligados (V01 y C01 en entrenamiento; V02 y C02 en validación y prueba).
+- Los celulares no tienen visión nocturna infrarroja, por lo que las tomas nocturnas dependen de la iluminación existente.
 - Los campos `session_date` y `event_windows` (momentos en que el arma es visible) quedan pendientes hasta incorporar las grabaciones propias.
 
 ## Fuentes:
