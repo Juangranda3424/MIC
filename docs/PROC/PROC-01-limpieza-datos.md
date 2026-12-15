@@ -44,7 +44,7 @@ Escenario	Iluminación
 
 Para los casos que las grabaciones propias no cubren, se incorpora el dataset Firearm-related action recognition and object detection dataset for video surveillance systems (UCLM) (Ruiz-Santaquiteria et al., 2024), disponible en Mendeley Data (Ruiz-Santaquiteria et al., 2023). El objetivo es ampliar la variedad de entornos. Según sus autores, el conjunto de datos cuenta con las siguientes condiciones:
 
-398 videos de una sola persona, de unos 9 s (≈250 fotogramas) cada uno: 141 con pistola (Handgun), 139 con arma larga (Machine_Gun) y 118 sin arma (No_Gun).
+398 videos de una sola persona, de unos 9 s (≈250 fotogramas) cada uno: 141 con pistola (Handgun), 139 con arma larga (Machine_Gun) y 118 sin arma (No_Gun). Los 139 videos con arma larga se excluyen, porque el alcance se limita a armas cortas y cuchillos, por lo que quedan 259 videos, de los cuales 258 están en el registro (manifest) y se reparten como muestra la tabla de partición.
 4 sujetos (V1–V4), 2 niveles de brillo (HB y LB), 2 cámaras (C1, IP PTZ HiWatch de 640×480 a 25 FPS; C2, teléfonos de 1920×1080 a 30 FPS) y 5 ubicaciones de cámara (P1–P5) en la Universidad de Castilla-La Mancha, España.
 Cuadros delimitadores anotados manualmente por un experto en formato COCO-JSON (la categoría No_Gun no tiene anotaciones). Los rostros están anonimizados con un filtro gaussiano, lo que afecta los puntos de la cabeza pero casi no altera hombros, codos ni muñecas.
 Ninguna otra condición experimental además del brillo. Los autores reconocen un posible sesgo, porque el conjunto se centra en acciones con armas de fuego en escuelas.
@@ -55,11 +55,11 @@ Las grabaciones propias y UCLM se combinan para el entrenamiento. UCLM aporta ub
 
 ## Clases del modelo
 
-Todos los datasets se unifican en las mismas cuatro categorías, que corresponden a los tipos de escena definidos para las grabaciones propias. Las armas de fuego se agrupan en una sola clase, sin distinguir entre pistola y arma larga.
+Todos los datasets se unifican en las mismas cuatro categorías, que corresponden a los tipos de escena definidos para las grabaciones propias. La clase de arma de fuego comprende solo armas cortas; las armas largas quedan fuera del alcance y se excluyen de los datasets públicos.
 
 | Categoría | Qué incluye | Cómo se representa en YOLO |
 |---|---|---|
-| `arma_de_fuego` | Cualquier arma de fuego: pistola, revólver, fusil, escopeta, subfusil | Clase 0, con caja delimitadora |
+| `arma_de_fuego` | Arma de fuego corta: pistola y revólver | Clase 0, con caja delimitadora |
 | `cuchillo` | Cuchillos y armas blancas | Clase 1, con caja delimitadora |
 | `objeto_no_peligroso` | Objetos que pueden confundirse con un arma (lista cerrada en "Definición de clases y etiquetado") | Clase 2, con caja delimitadora |
 | `sin_objeto` | Persona o escena sin ningún objeto de interés | Sin clase: imagen sin etiquetas (negativo) |
@@ -71,16 +71,16 @@ Todos los datasets se unifican en las mismas cuatro categorías, que corresponde
 | Dataset | Clase original | Categoría unificada |
 |---|---|---|
 | UCLM | `Handgun` | `arma_de_fuego` |
-| UCLM | `Machine_Gun` | `arma_de_fuego` |
+| UCLM | `Machine_Gun` | Excluida (arma larga): se descarta el video completo |
 | UCLM | `No_Gun` | `sin_objeto` |
 | Mock Attack | `Handgun` | `arma_de_fuego` |
-| Mock Attack | `Short_rifle` | `arma_de_fuego` |
+| Mock Attack | `Short_rifle` | Excluida (arma larga): se descarta toda imagen que la contenga |
 | Mock Attack | `Knife` | `cuchillo` |
 | Mock Attack | Imagen sin objetos | `sin_objeto` |
 
 ## Definición de clases y etiquetado
 
-Se definieron tres clases: arma de fuego, cuchillo y objeto no peligroso. La clase arma de fuego agrupa pistolas, revólveres, rifles y escopetas; el subtipo original se conservó como metadato para evaluar el desempeño por tipo de arma. La clase objeto no peligroso no comprende cualquier objeto distinto de un arma, sino una lista cerrada de objetos que, por su forma o por la manera en que se sostienen, pueden confundirse con un arma (ver tabla siguiente). Este criterio sigue el enfoque de objetos de confusión de Bhatti et al. (2021) y el de objetos pequeños que se manipulan de forma similar de Pérez-Hernández et al. (2020). Los objetos que no pertenecen a ninguna de las tres clases no se etiquetaron, por lo que el modelo los trata como fondo.
+Se definieron tres clases: arma de fuego, cuchillo y objeto no peligroso. La clase arma de fuego agrupa pistolas y revólveres; el subtipo original se conservó como metadato para evaluar el desempeño por tipo de arma. La clase objeto no peligroso no comprende cualquier objeto distinto de un arma, sino una lista cerrada de objetos que, por su forma o por la manera en que se sostienen, pueden confundirse con un arma (ver tabla siguiente). Este criterio sigue el enfoque de objetos de confusión de Bhatti et al. (2021) y el de objetos pequeños que se manipulan de forma similar de Pérez-Hernández et al. (2020). Los objetos que no pertenecen a ninguna de las tres clases no se etiquetaron, por lo que el modelo los trata como fondo.
 
 | Objeto | Se confunde con | Preanotación (YOLO COCO / YOLOE; SAM 3 si YOLOE no alcanza el umbral) | Instancias |
 |---|---|---|---|
@@ -182,16 +182,16 @@ La etapa `split` asigna cada video aceptado al conjunto de su lugar y escribe `s
 
 | Conjunto | Lugares | Videos | Porcentaje | arma_de_fuego | sin_objeto |
 |---|---|---|---|---|---|
-| Entrenamiento | P1, P3, P5 | 279 | 70,3 % | 190 | 89 |
-| Validación | P4 | 50 | 12,6 % | 36 | 14 |
-| Prueba | P2 | 68 | 17,1 % | 53 | 15 |
+| Entrenamiento | P1, P3, P5 | 190 | 73,6 % | 101 | 89 |
+| Validación | P4 | 33 | 12,8 % | 19 | 14 |
+| Prueba | P2 | 35 | 13,6 % | 20 | 15 |
 
 Reglas:
 
 - Un lugar pertenece a un solo conjunto. Los lugares nuevos de las grabaciones propias se asignan completos y de forma explícita en la configuración; si aparece un lugar sin asignar, la etapa se detiene.
 - Cada clase presente en el manifest debe aparecer en los tres conjuntos.
 - Un mismo archivo (mismo `sha256`) no puede estar en dos conjuntos.
-- El conjunto de prueba queda congelado: la configuración guarda el identificador y el hash de sus 68 videos. Cualquier ejecución que produzca un test distinto se detiene. Para cambiarlo hay que descongelarlo de forma explícita, justificar el cambio y volver a congelarlo.
+- El conjunto de prueba queda congelado: la configuración guarda el identificador y el hash de sus 35 videos. Cualquier ejecución que produzca un test distinto se detiene. Para cambiarlo hay que descongelarlo de forma explícita, justificar el cambio y volver a congelarlo.
 
 Limitaciones:
 
