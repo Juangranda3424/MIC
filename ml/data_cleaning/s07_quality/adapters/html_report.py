@@ -162,6 +162,8 @@ def _counts(metrics: dict) -> str:
             ["Boxes", counts["boxes"]], ["Selected frames (after redundancy)",
                                          counts["selected_frames"]]]
     rows += [[f"Label state: {k}", v] for k, v in counts["label_states"].items()]
+    rows += [[f"Excluded frames: {k}", v]
+             for k, v in counts.get("excluded", {}).get("by_reason", {}).items()]
     return f"<section><h2>Counts</h2>{_table(['Item', 'Value'], rows)}</section>"
 
 

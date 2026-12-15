@@ -17,7 +17,9 @@ from ..adapters.filesystem import (
     has_label_json, sha256_file, sha256_set, video_id_for,
 )
 from ..adapters.image_probe import probe_images
-from ..domain.categories import DEFAULT_RESOLUTION, SOURCE_CATEGORY_MAP, resolve_category
+from ..domain.categories import (
+    DEFAULT_RESOLUTION, SOURCE_CATEGORY_MAP, SOURCE_EXCLUDED_LABELS, resolve_category,
+)
 from ..domain.criteria import MIN_FPS, MIN_HEIGHT, MIN_WIDTH, evaluate_row
 from ..domain.naming import DEFAULT_NAME_REGEX, blank_metadata, parse_name
 from ..domain.video_record import VideoRecord
@@ -33,6 +35,7 @@ BUILT_IN_PROFILE = DatasetProfile.from_dict({
     "video_id_rule": {"generic_file_stem": GENERIC_FILE_STEM},
     "name_regex": DEFAULT_NAME_REGEX,
     "category_map": dict(SOURCE_CATEGORY_MAP),
+    "excluded_labels": dict(SOURCE_EXCLUDED_LABELS),
     "category_resolution": list(DEFAULT_RESOLUTION),
     "labels": {"format": "coco", "file_name": LABEL_FILE_NAME, "location": "beside_video"},
     "acceptance": {"min_width": MIN_WIDTH, "min_height": MIN_HEIGHT, "min_fps": MIN_FPS},
@@ -71,8 +74,10 @@ def build_manifest(
     ``source`` and ``name_regex`` are taken as given:
     the caller (the CLI) resolves them from the profile and its overrides.
     Everything else dataset-specific (extensions, video id rule, category
-    map, resolution order and default category, label file, acceptance
-    minimums) comes from ``profile``.
+    map, excluded labels, resolution order and default category, label file,
+    acceptance minimums) comes from ``profile``. A video whose raw label is
+    excluded gets status ``excluded`` with the profile's reason, so no later
+    stage assigns or extracts it.
 
     Args:
         root: Read-only input folder.
@@ -104,6 +109,7 @@ def build_manifest(
     for record in records:
         record.status, record.exclusion_reason = evaluate_row(
             record.to_row(), acceptance.min_width, acceptance.min_height, acceptance.min_fps,
+            excluded_reason=profile.exclusion_reason(record.source_category),
         )
     return [r.to_row() for r in records], stats
 
@@ -126,7 +132,7 @@ def _video_records(root: Path, source: str, name_regex: str, environment: str,
         source_category, category = resolve_category(
             _folder_for(rel, video_id), video_id, profile.category_map,
             profile.category_resolution, profile.category_case_sensitive,
-            profile.default_category,
+            profile.default_category, profile.excluded_labels,
         )
         labelled = profile.labels is not None and has_label_json(path, profile.labels.file_name)
         record = VideoRecord(
@@ -182,7 +188,7 @@ def _frame_set_records(root: Path, source: str, name_regex: str, environment: st
         source_category, category = resolve_category(
             _folder_for(paths[0].relative_to(root), video_id), video_id, profile.category_map,
             profile.category_resolution, profile.category_case_sensitive,
-            profile.default_category,
+            profile.default_category, profile.excluded_labels,
         )
         record = VideoRecord(
             video_id=video_id,

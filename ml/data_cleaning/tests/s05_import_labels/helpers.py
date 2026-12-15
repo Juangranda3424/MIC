@@ -16,7 +16,7 @@ INDEX_COLUMNS = [
     "t_s", "rel_path", "width", "height", "sharpness", "luma_mean", "saturated_pct",
     "diff_prev", "status", "discard_reason", "flags",
 ]
-MANIFEST_COLUMNS = ["video_id", "category", "rel_path", "status"]
+MANIFEST_COLUMNS = ["video_id", "category", "source_category", "rel_path", "status"]
 
 
 def index_row(video_id: str, source_frame: int, split: str = "train",
@@ -34,7 +34,7 @@ def index_row(video_id: str, source_frame: int, split: str = "train",
 
 def manifest_row(video_id: str, folder: str = "Handgun", category: str = "arma_de_fuego") -> dict:
     """Return one manifest row for ``<folder>/<video_id>/video.mp4``."""
-    return {"video_id": video_id, "category": category,
+    return {"video_id": video_id, "category": category, "source_category": folder,
             "rel_path": f"{folder}/{video_id}/video.mp4", "status": "accepted"}
 
 
@@ -77,6 +77,15 @@ def profile(**labels) -> DatasetProfile:
     """Return the uclm profile with its ``labels`` block fields overridden."""
     data = load_profile("uclm").to_dict()
     data["labels"].update(labels)
+    return DatasetProfile.from_dict(data)
+
+
+def excluding_profile(name: str = "uclm") -> DatasetProfile:
+    """Return the ``name`` profile with ``Long_Gun`` and ``Short_rifle`` excluded."""
+    data = load_profile(name).to_dict()
+    excluded = {"Long_Gun": "long_firearm", "Short_rifle": "long_firearm"}
+    data["category_map"] = {k: v for k, v in data["category_map"].items() if k not in excluded}
+    data["excluded_labels"] = excluded
     return DatasetProfile.from_dict(data)
 
 

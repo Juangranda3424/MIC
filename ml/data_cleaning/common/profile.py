@@ -14,10 +14,10 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from .categories import UNIFIED_CATEGORIES
+from .categories import UNIFIED_CATEGORIES, excluded_reason
 
 PROFILES_DIR = Path(__file__).resolve().parents[1] / "profiles"
 
@@ -41,7 +41,7 @@ _TOP_REQUIRED = (
 )
 _TOP_OPTIONAL = (
     "description", "labels", "category_case_sensitive", "input_kind", "frames",
-    "default_category",
+    "default_category", "excluded_labels",
 )
 
 
@@ -274,6 +274,25 @@ def _category_map(value, case_sensitive: bool) -> dict[str, str]:
     return dict(value)
 
 
+def _excluded_labels(value, category_map: dict[str, str], case_sensitive: bool) -> dict[str, str]:
+    """Validate ``excluded_labels``: source label → reason, disjoint from ``category_map``."""
+    if not isinstance(value, Mapping):
+        raise ValueError(f"excluded_labels: expected an object, got {value!r}")
+    fold = str if case_sensitive else str.casefold
+    mapped = {fold(raw) for raw in category_map}
+    reasons: dict[str, str] = {}
+    for raw, reason in value.items():
+        _string(raw, "excluded_labels key")
+        _string(reason, f"excluded_labels[{raw!r}]")
+        if fold(raw) in mapped:
+            raise ValueError(f"excluded_labels[{raw!r}]: the label is also in category_map "
+                             "(a label is either mapped or excluded)")
+        if reasons.setdefault(fold(raw), reason) != reason:
+            raise ValueError(f"excluded_labels: {raw!r} collides with another key when "
+                             "case-insensitive")
+    return dict(value)
+
+
 def _default_category(value) -> str | None:
     """Validate ``default_category``: null (default) or one unified category."""
     if value is None:
@@ -313,6 +332,11 @@ class DatasetProfile:
     input_kind: str = "video"
     frames: FramesSpec | None = None
     default_category: str | None = None
+    excluded_labels: dict[str, str] = field(default_factory=dict)
+
+    def exclusion_reason(self, label: str | None) -> str:
+        """Why data with this raw label is excluded; ``""`` when it is not."""
+        return excluded_reason(label, self.excluded_labels, self.category_case_sensitive)
 
     @classmethod
     def from_dict(cls, data) -> "DatasetProfile":
@@ -332,6 +356,7 @@ class DatasetProfile:
         if labels is not None and labels.location != INPUT_LABEL_LOCATION[input_kind]:
             raise ValueError(f"labels.location: {labels.location!r} does not fit input_kind "
                              f"{input_kind!r} (use {INPUT_LABEL_LOCATION[input_kind]!r})")
+        category_map = _category_map(data["category_map"], case_sensitive)
         return cls(
             name=_string(data["name"], "name"),
             description=_string(data.get("description", ""), "description", allow_empty=True),
@@ -340,7 +365,7 @@ class DatasetProfile:
             generic_file_stem=_string(data["video_id_rule"]["generic_file_stem"],
                                       "video_id_rule.generic_file_stem"),
             name_regex=_name_regex(data["name_regex"]),
-            category_map=_category_map(data["category_map"], case_sensitive),
+            category_map=category_map,
             category_resolution=_resolution(data["category_resolution"]),
             category_case_sensitive=case_sensitive,
             labels=labels,
@@ -348,6 +373,8 @@ class DatasetProfile:
             input_kind=input_kind,
             frames=frames,
             default_category=_default_category(data.get("default_category")),
+            excluded_labels=_excluded_labels(data.get("excluded_labels", {}), category_map,
+                                             case_sensitive),
         )
 
     def to_dict(self) -> dict:
@@ -355,7 +382,7 @@ class DatasetProfile:
 
         ``input_kind`` and ``frames`` appear only for image-sequence profiles,
         so the JSON form of a video profile is the same as before they existed;
-        ``default_category`` likewise appears only when it is set.
+        ``default_category`` and ``excluded_labels`` likewise appear only when set.
         """
         data = {
             "name": self.name,
@@ -375,6 +402,8 @@ class DatasetProfile:
             data["frames"] = self.frames.to_dict()
         if self.default_category is not None:
             data["default_category"] = self.default_category
+        if self.excluded_labels:
+            data["excluded_labels"] = dict(self.excluded_labels)
         return data
 
 

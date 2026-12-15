@@ -6,7 +6,7 @@
       "name": "US Real-time gun detection in CCTV (Mock Attack)",
       "url_or_reference": "https://deepknowledge-us.github.io/US-Real-time-gun-detection-in-CCTV-An-open-problem-dataset/",
       "license": "CC BY-NC 4.0",
-      "notes": "Mock Attack subset: images sampled at 2 fps from fixed CCTV cameras with a VOC xml beside each image; Handgun and Short_rifle mapped to arma_de_fuego, Knife to cuchillo. Cite Salazar González et al., 'Real-time gun detection in CCTV: An open problem', Neural Networks 2020, doi 10.1016/j.neunet.2020.09.013. Non-commercial use only; attribute the authors."
+      "notes": "Mock Attack subset: images sampled at 2 fps from fixed CCTV cameras with a VOC xml beside each image; Handgun mapped to arma_de_fuego, Knife to cuchillo; every frame with a Short_rifle box is excluded. Cite Salazar González et al., 'Real-time gun detection in CCTV: An open problem', Neural Networks 2020, doi 10.1016/j.neunet.2020.09.013. Non-commercial use only; attribute the authors."
     }
   ],
   "consent": null,
@@ -16,6 +16,9 @@
   "contact": "TODO",
   "anonymized": false,
   "known_limitations": [
+    "arma_de_fuego means handguns only: frames with a Short_rifle box are excluded, including handguns and knives shown in the same frame.",
+    "Exclusion follows the source boxes: a frame without a Short_rifle box is kept, even when it comes from a segment that shows a long firearm in other frames.",
+    "The tiny box share, background shares and class balance below were measured before long firearms were excluded: check them against the quality gates and counts of this card.",
     "The source has no location or person ids: location_id is the camera view and subject_id the continuous recording window, so the group split keeps recordings together but cannot rule out the same actors appearing in train, val and test.",
     "Each split holds a single camera view (train Cam5, val Cam1, test Cam7): per-split camera and scene coverage is narrow.",
     "About 98 % of the boxes are tiny (shortest side under 32 px at a 640 training size).",

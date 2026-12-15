@@ -6,9 +6,11 @@ Use one with `--profile <name>` (a file in this folder, without `.json`) or `--p
 
 | Profile | Dataset |
 |---|---|
-| `uclm.json` | UCLM firearm-actions dataset: `<class folder>/<video_id>/video.mp4`, COCO `label.json` beside each labelled video (`image_id = source_frame + 1`). |
+| `uclm.json` | UCLM firearm-actions dataset: `<class folder>/<video_id>/video.mp4`, COCO `label.json` beside each labelled video (`image_id = source_frame + 1`). `Machine_Gun` and `Short_rifle` are excluded (`long_firearm`). |
 | `own_recordings.json` | Team recordings named `<class>_C<cam>_P<location>_V<person>_T<take>.mp4`, e.g. `AF_C01_P003_V02_T004.mp4`. No labels yet. |
-| `mock_attack.json` | US "Real-time gun detection in CCTV" Mock Attack subset (CC BY-NC 4.0; cite Salazar González et al., Neural Networks 2020, doi 10.1016/j.neunet.2020.09.013): flat folder of `<segment>_frame_<N>.jpg` at 2 fps with VOC xml beside each image (`input_kind: frames`). Box classes `Handgun`, `Short_rifle` → `arma_de_fuego`, `Knife` → `cuchillo`; every segment gets `default_category` `arma_de_fuego` (an organizational tag). No location or person ids: `location_id` = camera view, `subject_id` = recording window (`FromHH-MM-SSToHH-MM-SS`). Labels: VOC xml beside each image (`voc`, `beside_image`); a segment is `accepted` only when every image has its xml. |
+| `mock_attack.json` | US "Real-time gun detection in CCTV" Mock Attack subset (CC BY-NC 4.0; cite Salazar González et al., Neural Networks 2020, doi 10.1016/j.neunet.2020.09.013): flat folder of `<segment>_frame_<N>.jpg` at 2 fps with VOC xml beside each image (`input_kind: frames`). Box classes `Handgun` → `arma_de_fuego`, `Knife` → `cuchillo`; `Short_rifle` is excluded (`long_firearm`), so every frame with such a box is dropped; every segment gets `default_category` `arma_de_fuego` (an organizational tag). No location or person ids: `location_id` = camera view, `subject_id` = recording window (`FromHH-MM-SSToHH-MM-SS`). Labels: VOC xml beside each image (`voc`, `beside_image`); a segment is `accepted` only when every image has its xml. |
+
+The model detects only handguns and knives: `arma_de_fuego` means handguns, and long firearm labels are listed in `excluded_labels`.
 
 License and consent are not tracked per video nor in profiles: they are stated only in the final dataset document (dataset card).
 
@@ -25,6 +27,7 @@ Validation is strict: unknown keys, missing required keys, wrong types and unsup
 | `video_id_rule.generic_file_stem` | yes | If a file's stem equals this value (case-insensitive), the video id is its parent folder name (`<id>/video.mp4`); otherwise the file stem. |
 | `name_regex` | yes | Regex applied to the video id. Named groups `camera`, `location`, `subject` are required, `take` is optional; no other named groups. Fills `camera_id`, `location_id`, `subject_id`, `take_id` (`--name-regex` overrides it). |
 | `category_map` | yes | Raw label or name code → unified category: `arma_de_fuego`, `cuchillo`, `objeto_no_peligroso` or `sin_objeto`. |
+| `excluded_labels` | no | Default `{}`. Raw label (video folder / name code, or box class name) → exclusion reason, e.g. `{"Machine_Gun": "long_firearm"}`. A label is either in `category_map` or here, never both (validated, following `category_case_sensitive`). Excluded data is removed, never kept as background or negative: see "Excluded data" below. Omitted from the JSON form when empty. |
 | `category_resolution` | yes | Ordered list, a subset of `"folder"` (top-level folder under the input root) and `"name_prefix"` (video id before the first `_`). The first candidate that maps wins. |
 | `default_category` | no | Default `null`. A unified category given to every video for which no `category_resolution` step maps (e.g. a flat folder whose names carry no class); `source_category` still keeps the first non-blank raw candidate. With `null`, such videos stay blank (`unknown_category`). Omitted from the JSON form when `null`. |
 | `category_case_sensitive` | no | Default `true`. With `false`, labels match ignoring case (keys that collide ignoring case must map to the same category). |
@@ -37,6 +40,22 @@ Validation is strict: unknown keys, missing required keys, wrong types and unsup
 | `frames.file_regex` | yes | Regex matched against the whole file stem. Named groups `segment` (the video id) and `frame` (digits: the frame number `N`, which becomes `source_frame`) are required; no other named groups. Example: `"^(?P<segment>.+)_frame_(?P<frame>\\d+)$"` for `Cam1-From09-23-00To10-03-25_Segment_0_x264_frame_12.jpg`. |
 | `frames.image_extensions` | yes | Non-empty list of lowercase extensions with the dot, e.g. `[".jpg"]`. Matching ignores the file's case; other files (e.g. `.xml`) are ignored. |
 | `frames.fps` | yes | Declared frame rate of the sequences, a number `> 0`. It is the manifest `fps` (checked against `acceptance.min_fps`), `duration_s = image count / fps` and `t_s = N / fps`. |
+
+## Excluded data
+
+`excluded_labels` is the only place where excluded labels are listed.
+
+| Where the label shows | Stage | Effect |
+|---|---|---|
+| Video folder or name code (any `category_resolution` step; it beats a mapped label and `default_category`) | `s00_register` | The video is `excluded` with the reason as `exclusion_reason`, before any other acceptance rule, so it is never assigned to a split nor extracted. |
+| The same, in a manifest `source_category` (a stale frames index) | `s05_import_labels` | Every frame of the video is `excluded`; its label file is not read. |
+| A box class in the label file | `s05_import_labels` | The whole frame is `excluded`, whatever else it shows; no box is written for it. |
+
+Later stages never use an `excluded` frame: `s06_onp_inventory` does not count it as reviewed, `s07_quality` only counts it, `s08_materialize` writes no image and no label file for it, and the dataset card states the counts. A label that appears in neither map stays an error, as before.
+
+`s02_redundancy`, `s05a_preannotate`, `s05r_review` and `s06b_detector_recall` do not read the dataset labels, so they still process frames that `s05_import_labels` excludes later. A near-duplicate group whose representative is excluded loses its other (deselected) members too.
+
+`s00_register` and `s05_import_labels` read the profile, so after changing `excluded_labels` run the pipeline again from `s00_register`. Datasets materialized or exported earlier are not rewritten: materialize and export them again (and merge them again).
 
 ## Add a dataset
 

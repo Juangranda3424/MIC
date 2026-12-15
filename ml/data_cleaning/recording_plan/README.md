@@ -18,7 +18,7 @@ A detailed field guide in Spanish, with every take described step by step, is in
 | `P003` | Campus green area or walkway | `V02` | val |
 | `P004` | Parking lot | `V02` | test |
 
-The split is by location, and here also by person: no person appears in two splits. Limitations to record: only two people, and person, phone and split are tied (`V01` = `C01` = train). `V01` records more takes (both hands for `AF` and `CU`) because the own knives go mostly to train.
+The split is by location, and here also by person: no person appears in two splits. Limitations to record: only two people, and person, phone and split are tied (`V01` = `C01` = train). `V01` records more takes (both hands for `AF` and `CU`) because the own knives go mostly to train. Never record a long weapon replica: long firearms are out of scope and excluded from the public datasets (profile `excluded_labels`), and no name code or label would exclude them from the own recordings.
 
 ## Camera
 

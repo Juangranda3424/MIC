@@ -27,8 +27,9 @@ GAP_COLUMNS = ["object", "split", "instances", "minimum", "missing", "datasets"]
 
 NATIVE_SOURCE, ONP_SOURCE = "native", "onp_review"
 BOX_SOURCES = (NATIVE_SOURCE, ONP_SOURCE)
-NOT_REVIEWED = ("unlabeled", "missing_in_labels")
-"""``label_state`` values of a frame whose ONP review is not confirmed (s05 S7)."""
+NOT_REVIEWED = ("unlabeled", "missing_in_labels", "excluded")
+"""``label_state`` values of a frame that does not count as reviewed: its ONP
+review is not confirmed (s05 S7) or the frame is excluded from the dataset."""
 
 
 @dataclass(frozen=True)

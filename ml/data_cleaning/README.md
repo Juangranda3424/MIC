@@ -78,7 +78,9 @@ ml/data_cleaning/
 
 Everything dataset-specific lives in a JSON profile under `profiles/`: video extensions, how the video id is built, the name regex (camera, location, subject, optional take), the raw-label → unified-category map and where the raw label is read from (folder and/or name prefix), the label file beside each video (with its frame id offset and box coordinate space), and the acceptance minimums (resolution, fps). A new dataset only needs a new profile when its layout fits these conventions.
 
-Select one with `--profile <name>` (a file in `profiles/`) or `--profile path/to/file.json`; the default is `uclm`. Shipped: `uclm`, `own_recordings`. Fields and how to add a dataset: [profiles/README.md](profiles/README.md). What to record for `own_recordings` and the file name of every take: [recording_plan/README.md](recording_plan/README.md).
+The model detects only handguns and knives. A profile lists the labels to remove in `excluded_labels` (`uclm`: `Machine_Gun`, `Short_rifle`; `mock_attack`: `Short_rifle`; reason `long_firearm`): videos with such a label are excluded at `s00_register`, frames with such a box at `s05_import_labels`, and none of them reaches the dataset, not even as background ([profiles/README.md](profiles/README.md), "Excluded data").
+
+Select one with `--profile <name>` (a file in `profiles/`) or `--profile path/to/file.json`; the default is `uclm`. Shipped: `uclm`, `mock_attack`, `own_recordings`. Fields and how to add a dataset: [profiles/README.md](profiles/README.md). What to record for `own_recordings` and the file name of every take: [recording_plan/README.md](recording_plan/README.md).
 
 License and consent are not tracked per video: they are stated only in the final dataset document (dataset card).
 
@@ -86,7 +88,7 @@ License and consent are not tracked per video: they are stated only in the final
 
 | Module | Purpose |
 |---|---|
-| `s00_register/` (stage 0) | Build `manifest.csv` from videos (ffprobe fps/resolution/duration/codec, sha256, camera/location/subject/take, unified `category` plus raw `source_category`) with per-video `status` (accepted/pending_label/excluded) and `exclusion_reason`. |
+| `s00_register/` (stage 0) | Build `manifest.csv` from videos (ffprobe fps/resolution/duration/codec, sha256, camera/location/subject/take, unified `category` plus raw `source_category`) with per-video `status` (accepted/pending_label/excluded) and `exclusion_reason` (`long_firearm` for excluded labels). |
 | `s00_split/` (stage 0) | Assign every video to train/val/test by group and freeze the test set. |
 | `s01_extract/` (stage 1) | Sample frames from every split video with ffmpeg, compute technical metrics per frame and write `frames_index.csv`. Flag, don't delete: blurry/dark/saturated frames are kept with flags; only black, frozen or corrupt frames are marked discarded. `s01_extract/calibrate` fits the flag thresholds from frames judged by hand. |
 | `s02_redundancy/` (stage 2) | Group near-identical frames within each video (pHash + thumbnail MSE) and mark all but the sharpest as `redundant`, except inside event windows. Report-only by default (`apply: false`); `s02_redundancy.review` measures over-pruning on 30 pairs judged by hand. |
@@ -98,7 +100,7 @@ License and consent are not tracked per video: they are stated only in the final
 | `s07_quality/` (stage 7) | Quality report before training: coverage per split / camera / location / subject, class sufficiency vs Ultralytics guidance, background share, box area, tiny boxes and centre heatmaps, lighting spread, optional background complexity, integrity and process status. Writes `metrics.json` + a self-contained `quality_report.html`; stops (exit 1) when a blocking gate in `config/quality_gates.json` fails. |
 | `s08_materialize/` (stage 8) | Build `images/{train,val,test}` and `labels/{train,val,test}` from the split assignment (kept, selected, labelled frames only; YOLO labels with the `common/categories.py` class order; hardlinks by default) plus `materialized_index.csv`, and check leakage: video/location in one split and no identical file across splits (blocking), subject/camera across splits and cross-split pHash near-duplicates (warning), every class in every split (blocking). `--check-only` checks without writing. |
 | `s08b_merge/` (stage 8b) | Merge several finished `s08_materialize` outputs (each keeps its own curation and split) into one tree of hardlinks, with a `dataset` column in `materialized_index.csv`; refuses unfinished or failed inputs, different classes, `frame_id` / file-name collisions and a failed combined leakage check. Not run by `run/`: run it by hand after each source's s08, then `s10_export`. |
-| `s10_export/` (stage 10) | Validate a materialized dataset (labels for every image and vice versa, YOLO lines in range, no empty split, classes in every split, readable images, index matches the tree) and write `data.yaml`, `DATASET_CARD.md` (license, consent, uses and limitations from a card config + counts, capture conditions, config hashes, quality gates and leakage), `checksums.sha256` and `export_meta.json`. Warns on every `TODO` card field and when images are not anonymized. `--check-only` validates without writing. |
+| `s10_export/` (stage 10) | Validate a materialized dataset (labels for every image and vice versa, YOLO lines in range, no empty split, classes in every split, readable images, index matches the tree) and write `data.yaml`, `DATASET_CARD.md` (license, consent, uses and limitations from a card config + counts, capture conditions, excluded videos and frames, config hashes, quality gates and leakage), `checksums.sha256` and `export_meta.json`. Warns on every `TODO` card field and when images are not anonymized. `--check-only` validates without writing. |
 | `run/` (orchestrator) | Run the built stages in order from one pipeline file (see Quick start): derived paths, `--from`/`--to`, `--dry-run`, `--overwrite` forwarding, stop at the first failure, human checkpoint reminders and a run log under `<data_root>/runs/`. `pipeline.py` (config, stage order, paths, argv), `orchestrator.py` (execution, checkpoints, log), `cli.py`. Tests under `tests/run/`. |
 
 Run: `python -m ml.data_cleaning.s00_register --input <videos root> --output <manifest.csv> [--profile uclm]`
@@ -126,7 +128,7 @@ Assigns every assignable video (`accepted` or `pending_label`) to train/val/test
 
 Run: `python -m ml.data_cleaning.s00_split [--manifest ml/datasets/interim/manifest.csv] [--config ml/data_cleaning/s00_split/config/split_groups.json] [--output ml/datasets/interim/split_assignment.csv] [--freeze | --unfreeze]`
 
-Output columns: `video_id, sha256, category, location_id, subject_id, camera_id, split`.
+Output columns: `video_id, sha256, category, location_id, subject_id, camera_id, split`. The summary lists the excluded videos by reason.
 
 Config (`s00_split/config/split_groups.json`, committed: it is the freeze record):
 
@@ -143,11 +145,11 @@ The run fails (exit 1) when:
 - a group is listed in more than one split;
 - a category present in the manifest is missing from any split;
 - the same sha256 appears in more than one split;
-- the test set differs from `frozen_test`.
+- the test set differs from `frozen_test` (frozen videos that the manifest now excludes are named with their reason; the freeze is never relaxed automatically).
 
 Warnings only (known UCLM limitations): subjects shared across splits, cameras missing from a split.
 
-Mock Attack has its own frozen config, `s00_split/config/split_groups_mock_attack.json` (pass it with `--config`): `location_id` is the camera view, so each camera lands in one split: train `Cam5` (173 of the 210 knife boxes), val `Cam1`, test `Cam7` (7 segments frozen). The camera warnings are expected there. The UCLM config and its frozen test are unchanged.
+Mock Attack has its own frozen config, `s00_split/config/split_groups_mock_attack.json` (pass it with `--config`): `location_id` is the camera view, so each camera lands in one split: train `Cam5` (173 of the 210 knife boxes, counted before exclusions), val `Cam1`, test `Cam7` (7 segments frozen). The camera warnings are expected there. The UCLM config is unchanged, but its frozen test was taken before long firearms were excluded: 33 of its 68 videos are `Machine_Gun`, so `s00_split` fails on UCLM until the test set is frozen again with the workflow below. The Mock Attack frozen test is video-level and still holds.
 
 Own recordings have `s00_split/config/split_groups_own_recordings.json`: the group is the location, `P001` train, `P002` val, `P003` test (see `recording_plan/README.md`), and `pipelines/own_recordings.json` passes it with `--config`. `frozen_test` is null until the first real run; then run `--freeze` and commit the config.
 
@@ -369,6 +371,7 @@ Run: `python -m ml.data_cleaning.s05_import_labels --input <raw dataset root> [-
 Rule, for every frame with status `kept` in `frames_index.csv`:
 - The label file is `<input>/<folder of the manifest rel_path>/<labels.file_name>` (profile `labels` block, `location: beside_video`), read once per video.
 - The frame's label image id is `source_frame + labels.frame_id_offset` (UCLM: 1).
+- Excluded data (profile `excluded_labels`): every frame of a video whose manifest `source_category` is excluded (label file not read) and every frame with at least one box of an excluded label is `excluded`. It gets its `exclusion_reason`, no box (native or ONP) and is never background; this is not an error.
 - Each box's class *name* (never its file-local id) maps through the profile `category_map` and must give `arma_de_fuego`, `cuchillo` or `objeto_no_peligroso`; anything else (e.g. `sin_objeto` or an unknown name) is an error and the box is not written.
 - Boxes are scaled to the frame size when `labels.coordinate_space` is `declared_image_size` (factor frame size / size declared for that image in the file; `native` keeps them), clipped to the frame and dropped when their area is below 1 px² after clipping.
 - Second source (S6): the reviewed non-dangerous object (ONP) labels of `s05r_review import` (`--reviewed-onp`, the import version folder with `review_status.csv` and `reviewed_boxes.csv`). A frame is ONP-reviewed when its status row says `reviewed == true`. Its ONP boxes are added as `objeto_no_peligroso`, scaled from the CVAT image size to the frame, clipped and dropped like native boxes.
@@ -378,6 +381,7 @@ Label states (`frames.csv` `label_state`):
 
 | State | Meaning |
 |---|---|
+| `excluded` | Excluded video or frame with a box of an excluded label. No boxes; later stages never use it. |
 | `positive` | ONP-reviewed and at least one box (native or ONP). |
 | `empty` | ONP-reviewed, no box, video category other than `sin_objeto` (weapon not visible yet): kept as background. |
 | `negative` | ONP-reviewed, no box, video category `sin_objeto`: empty labels, valid. |
@@ -385,11 +389,11 @@ Label states (`frames.csv` `label_state`):
 | `missing_in_labels` | Labelled video, but the frame's image id is not in the file. Error; wins over the ONP review. |
 
 Outputs in `<output-dir>/<version>/` (an existing version is not replaced without `--overwrite`; the version name is letters, digits, `.`, `_`, `-`; nothing is ever written inside `--input`):
-- `frames.csv`: `frame_id, video_id, split, category, label_state, box_count, source` (`source` is `<format>:<file_name>`, e.g. `coco:label.json`, blank without a label file).
+- `frames.csv`: `frame_id, video_id, split, category, label_state, box_count, source, exclusion_reason` (`exclusion_reason` is blank unless `excluded`; `source` is `<format>:<file_name>`, e.g. `coco:label.json`, blank without a label file).
 - `boxes.csv`: `box_id, frame_id, video_id, split, class_name, x_min, y_min, width, height, img_width, img_height, source_annotation_id, clipped, box_source, original_class`. Pixels in the extracted frame, top-left origin, 2 decimals; `box_id` is `<frame_id>_b<NN>` (native boxes first). `box_source` is `native` or `onp_review`; `original_class` is the raw native class name (e.g. `Handgun`, kept to evaluate per weapon type) or the ONP object key (e.g. `celular`); ONP boxes have a blank `source_annotation_id`.
-- `meta.json`: version, profile, `created_at` (UTC ISO), the labels rule used (format, file, offset, coordinate space), input counts (with `onp_review`, the review folder or null, and `onp_reviewed_frames`), label states, class counts, clipped/dropped/scaled counts and boxes `by_source`, per-split counts and the error count.
+- `meta.json`: version, profile, `created_at` (UTC ISO), the labels rule used (format, file, offset, coordinate space), input counts (with `onp_review`, the review folder or null, and `onp_reviewed_frames`), label states, class counts, clipped/dropped/scaled counts and boxes `by_source`, `excluded` (profile labels, frames, videos, by reason and by label), per-split counts and the error count.
 
-Summary: frames per label state, boxes per class, per split, coordinate space with scaled frames, clipped and dropped boxes, errors (the first 50 are listed on stderr).
+Summary: frames per label state, excluded frames by reason and label, boxes per class, per split, coordinate space with scaled frames, clipped and dropped boxes, errors (the first 50 are listed on stderr).
 
 Exit codes: 0 ok; 1 label errors (`missing_in_labels`, unmapped box classes; outputs are still written); 2 unreadable or invalid inputs (missing file or column, invalid label file or profile, profile without `labels`, a kept frame whose video is not in the manifest, unsafe or existing output version).
 
@@ -418,7 +422,7 @@ Answers "which objects of the list do we already have reviewed, where, and which
 
 Run: `python -m ml.data_cleaning.s06_onp_inventory --labels uclm=ml/datasets/labels/v2 --labels mock_attack=ml/datasets/mock_attack/labels/v2 [--min-train 30] [--min-val 10] [--min-test 10] [--output-dir ml/datasets/reports/onp_inventory]`
 
-Inputs: one `--labels <name>=<dir>` per dataset (repeatable; without `<name>=` the folder name is the dataset name), each a `s05_import_labels` output with `frames.csv`, `boxes.csv` and `meta.json`. Only boxes with `box_source = onp_review` count: the ones a human confirmed in CVAT. Native weapon boxes are ignored. Label versions written before the ONP review existed (no `box_source` / `original_class` columns) are rejected with exit 2: import them again with the current stage.
+Inputs: one `--labels <name>=<dir>` per dataset (repeatable; without `<name>=` the folder name is the dataset name), each a `s05_import_labels` output with `frames.csv`, `boxes.csv` and `meta.json`. Only boxes with `box_source = onp_review` count: the ones a human confirmed in CVAT. Native weapon boxes are ignored. `excluded` frames do not count as reviewed. Label versions written before the ONP review existed (no `box_source` / `original_class` columns) are rejected with exit 2: import them again with the current stage.
 
 Outputs in `--output-dir`:
 
@@ -468,13 +472,15 @@ Measures the dataset before training and stops the pipeline when a blocking gate
 
 Run: `python -m ml.data_cleaning.s07_quality [--manifest ml/datasets/interim/manifest.csv] [--assignment ml/datasets/interim/split_assignment.csv] [--index ml/datasets/interim/frames_index.csv] [--frames-dir ml/datasets/interim/frames] [--labels-dir ml/datasets/labels/v1] [--redundancy ml/datasets/interim/redundancy_index.csv] [--extract-config ml/data_cleaning/s01_extract/config/extract_config.json] [--config ml/data_cleaning/s07_quality/config/quality_gates.json] [--output-dir ml/datasets/reports/<labels version>] [--image-metrics]`
 
+Frames labelled `excluded` are only counted (`counts.excluded`: frames, videos, by reason) and take part in no metric or check; a box left on one is an integrity error. A labels version without the `exclusion_reason` column is rejected (exit 2): import it again.
+
 Inputs: the kept frames of `frames_index.csv` joined with the manifest (`subject_id`, optional `environment`), the split assignment, a labels version (`frames.csv`, `boxes.csv`, `meta.json`) and, optionally, the redundancy index (its `selected` column gives the "selected" counts beside every total). The extract config is read only to know whether the flag thresholds are calibrated (absent: "unknown").
 
 Metrics (`metrics.json`, all numbers; percentages 0..100):
 
 | Block | What |
 |---|---|
-| `counts` | Frames, videos, boxes, selected frames, frames per label state. |
+| `counts` | Frames, videos, boxes, selected frames, frames per label state, excluded frames by reason. |
 | `coverage` | Frames, videos and boxes per split for each `category`, `camera_id`, `location_id`, `subject_id`, `environment` (dimensions with no value are skipped). |
 | `sufficiency` | Per class: images (frames with >= 1 box) and instances per split, plus the train gap to the targets (Ultralytics guidance: >= 1500 images and >= 10000 instances per class). |
 | `background_share` | Per split: frames with label state `empty` or `negative` / frames, vs the target range (default 0-10 %). |
@@ -522,6 +528,8 @@ Tests mirror the layers under `tests/s07_quality/`.
 Builds the training tree from the frozen split assignment and checks leakage between splits. It only reports: frames are never moved between splits. Fix a blocking failure upstream by reassigning whole groups in `s00_split`, never single frames.
 
 Run: `python -m ml.data_cleaning.s08_materialize [--index ml/datasets/interim/frames_index.csv] [--frames-dir ml/datasets/interim/frames] [--labels-dir ml/datasets/labels/v1] [--redundancy ml/datasets/interim/redundancy_index.csv] [--manifest ...] [--assignment ...] [--config ml/data_cleaning/s08_materialize/config/materialize_config.json] [--output ml/datasets/processed/<name>] [--name dataset] [--link hardlink|copy] [--overwrite] [--check-only] [--report PATH]`
+
+Frames labelled `excluded` are never materialized (no image, no empty label file); the summary and `leakage_report.json` (`selection.excluded`) count them by reason. A labels version without the `exclusion_reason` column is rejected (exit 2): import it again.
 
 Selection: frames with index `status == kept`; with `--redundancy`, only rows with `selected == true` (a kept frame missing from the redundancy index is an error). Every selected frame must be ready to train on: label state `positive`, `empty` or `negative`, box count consistent with the state, detection classes only, split equal to the assignment. Any other case (`unlabeled`, `missing_in_labels`, absent from the labels, `invalid_label_state`, `box_count_mismatch`, `unknown_class`, `split_mismatch`, `not_in_assignment`) is blocking: the frames are listed by reason and nothing is written.
 

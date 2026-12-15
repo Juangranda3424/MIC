@@ -19,7 +19,8 @@ INDEX_COLUMNS = ["frame_id", "video_id", "split", "category", "camera_id", "loca
                  "rel_path", "width", "height", "luma_mean", "status", "discard_reason"]
 MANIFEST_COLUMNS = ["video_id", "subject_id"]  # environment is optional
 ASSIGNMENT_COLUMNS = ["video_id", "split"]
-LABEL_FRAME_COLUMNS = ["frame_id", "label_state", "box_count"]
+# exclusion_reason is required so labels written before exclusions are rejected
+LABEL_FRAME_COLUMNS = ["frame_id", "label_state", "box_count", "exclusion_reason"]
 BOX_COLUMNS = ["frame_id", "split", "class_name", "x_min", "y_min", "width", "height",
                "img_width", "img_height"]
 REDUNDANCY_COLUMNS = ["frame_id", "redundant", "selected"]
@@ -27,6 +28,7 @@ COVERAGE_DIMENSIONS = ("category", "camera_id", "location_id", "subject_id", "en
 METRICS_KEYS = ("schema_version", "inputs", "counts", "coverage", "sufficiency",
                 "background_share", "boxes", "lighting", "background_complexity", "integrity",
                 "process", "annotation_quality", "onp_weapon_overlap")
+EXCLUDED = "excluded"  # label state written by s05_import_labels
 ANONYMIZATION_NOTE = "NOT DONE: exports contain faces; not for delivery"
 ANNOTATION_NOTE = "not measured yet (needs stage 4/6: annotation guide and label audit)"
 
@@ -86,19 +88,28 @@ def _boxes(rows: list[dict]) -> list[BoxRecord]:
     return boxes
 
 
-def _join(inputs: QualityInputs, checks: dict[str, list[str]]) -> list[FrameRecord]:
-    """Kept index frames joined with manifest, labels and redundancy; record join errors."""
+def _join(inputs: QualityInputs,
+          checks: dict[str, list[str]]) -> tuple[list[FrameRecord], list[tuple[str, str]]]:
+    """Kept index frames joined with manifest, labels and redundancy; record join errors.
+
+    Returns:
+        ``(frames, excluded)``: excluded frames take part in no check or
+        metric and are listed apart as ``(video_id, exclusion_reason)``.
+    """
     manifest = {r["video_id"]: r for r in inputs.manifest_rows}
     labels = {r["frame_id"]: r for r in inputs.label_frame_rows}
     selected = ({r["frame_id"]: r["selected"].strip().lower() != "false"
                  for r in inputs.redundancy_rows} if inputs.redundancy_rows is not None else {})
     assigned = {r["video_id"]: r["split"] for r in inputs.assignment_rows}
     kept = [r for r in inputs.index_rows if r["status"] == "kept"]
-    frames = []
+    frames, excluded = [], []
     for row in kept:
         frame_id = row["frame_id"]
         video = manifest.get(row["video_id"], {})
         label = labels.get(frame_id)
+        if label is not None and label["label_state"] == EXCLUDED:
+            excluded.append((row["video_id"], label["exclusion_reason"] or m.BLANK))
+            continue
         if label is None:
             checks["frames_without_labels"].append(frame_id)
         if assigned.get(row["video_id"]) != row["split"]:
@@ -119,7 +130,12 @@ def _join(inputs: QualityInputs, checks: dict[str, list[str]]) -> list[FrameReco
     kept_ids = {r["frame_id"] for r in kept}
     checks["labels_unknown_frames"] += [r["frame_id"] for r in inputs.label_frame_rows
                                         if r["frame_id"] not in kept_ids]
-    return frames
+    return frames, excluded
+
+
+def _excluded_counts(excluded: list[tuple[str, str]]) -> dict:
+    return {"frames": len(excluded), "videos": len({video for video, _ in excluded}),
+            "by_reason": dict(sorted(Counter(reason for _, reason in excluded).items()))}
 
 
 def _complexity(frames: list[FrameRecord], inputs: QualityInputs, meter: EdgeMeter | None,
@@ -170,7 +186,7 @@ def build_quality(inputs: QualityInputs, config: QualityConfig,
         "missing_files", "unreadable_frames", "frames_without_labels", "labels_unknown_frames",
         "unknown_box_frames", "out_of_bounds_boxes", "box_count_mismatch", "unlabeled_frames",
         "missing_in_labels", "split_mismatch")}
-    frames = _join(inputs, checks)
+    frames, excluded = _join(inputs, checks)
     labelled = [f for f in frames if f.label_state]
     boxes = _boxes(inputs.box_rows)
     checks["unknown_box_frames"] += m.unknown_box_frames(labelled, boxes)
@@ -190,7 +206,8 @@ def build_quality(inputs: QualityInputs, config: QualityConfig,
         "counts": {"frames": len(frames), "videos": len({f.video_id for f in frames}),
                    "boxes": len(boxes), "selected_frames": sum(f.selected for f in frames),
                    "label_states": dict(sorted(Counter(f.label_state or "(none)"
-                                                       for f in frames).items()))},
+                                                       for f in frames).items())),
+                   "excluded": _excluded_counts(excluded)},
         "coverage": {dim: m.coverage(frames, boxes, dim) for dim in COVERAGE_DIMENSIONS
                      if any(getattr(f, dim) for f in frames)},
         "sufficiency": m.class_sufficiency(frames, boxes, config.min_images_per_class,
@@ -222,6 +239,11 @@ def summary_lines(result: QualityResult) -> list[str]:
     counts = mt["counts"]
     lines = [f"frames {counts['frames']} in {counts['videos']} videos, boxes {counts['boxes']}, "
              f"selected frames {counts['selected_frames']}"]
+    excluded = counts["excluded"]
+    if excluded["frames"]:
+        reasons = ", ".join(f"{k} {v}" for k, v in excluded["by_reason"].items())
+        lines.append(f"excluded frames: {excluded['frames']} in {excluded['videos']} videos "
+                     f"({reasons}), not measured")
     for split, share in mt["background_share"].items():
         lines.append(f"background {split}: {share['background']}/{share['frames']} "
                      f"({share['pct']}%)")

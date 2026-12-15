@@ -22,6 +22,7 @@
   "contact": "TODO",
   "anonymized": false,
   "known_limitations": [
+    "arma_de_fuego means handguns only: long firearms are excluded from both sources (see their cards).",
     "Merge of uclm_v1 and mock_attack_v1 by s08b_merge: each source keeps its own curation, split and limitations (see their cards); the merged leakage checks cover video_id, identical files, cross-split near-duplicates and class coverage only.",
     "objeto_no_peligroso has no images or boxes; cuchillo comes only from Mock Attack and its boxes are few compared with arma_de_fuego.",
     "Images contain faces: anonymization (stage 3) has not been done."

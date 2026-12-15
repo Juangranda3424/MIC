@@ -16,6 +16,11 @@ no weapon-only mode); weapon videos without a label file stay ``unlabeled``.
 Each box row records ``box_source`` (``native`` | ``onp_review``) and
 ``original_class``.
 
+Excluded data (profile ``excluded_labels``, e.g. long firearms): every frame
+of a video with an excluded raw label, and every frame with a box of one, is
+``excluded`` with its ``exclusion_reason``; it gets no box and is never
+background. The counts are in the summary and in ``meta.json``.
+
 Outputs go to ``<output-dir>/<version>/``: ``frames.csv``, ``boxes.csv`` and
 ``meta.json``. An existing version is never replaced without ``--overwrite``;
 nothing is written inside ``--input``.
