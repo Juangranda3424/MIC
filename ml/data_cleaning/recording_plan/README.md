@@ -2,7 +2,7 @@
 
 Recording plan for the team's own videos (profile `profiles/own_recordings.json`). It fills what the public datasets lack: knives (UCLM has none), night scenes, people other than UCLM's `V1`, and the short non-dangerous objects (ONP, `common/onp_objects.py`) recorded with the same gesture as a weapon.
 
-`shot_list.csv` lists the 152 takes with the exact file names that `s00_register` expects. Print it or carry it on a phone and fill `recorded`, `object_used` and `notes` during the session.
+A detailed field guide in Spanish, with every take described step by step, is in `GUIA_DE_GRABACION.md`. `shot_list.csv` lists the 152 takes with the exact file names that `s00_register` expects. Print it or carry it on a phone and fill `recorded`, `object_used` and `notes` during the session.
 
 ## Resources
 
