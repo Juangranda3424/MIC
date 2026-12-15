@@ -2,13 +2,14 @@
   "group_key": "location_id",
   "groups": {
     "train": [
-      "P001"
-    ],
-    "val": [
+      "P001",
       "P002"
     ],
-    "test": [
+    "val": [
       "P003"
+    ],
+    "test": [
+      "P004"
     ]
   },
   "frozen_test": null

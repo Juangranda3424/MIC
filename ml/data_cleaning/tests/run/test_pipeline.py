@@ -192,11 +192,12 @@ class OwnRecordingsPipelineTest(unittest.TestCase):
         self.assertEqual(self.split_config_arg(),
                          "ml/data_cleaning/s00_split/config/split_groups_own_recordings.json")
 
-    def test_shipped_own_recordings_split_config_maps_one_location_per_split(self):
+    def test_shipped_own_recordings_split_config_maps_the_phone_plan_locations(self):
         split = load_config(PROJECT_ROOT / self.split_config_arg())
         self.assertEqual(split.group_key, "location_id")
         self.assertEqual(split.split_of_group(),
-                         {"P001": "train", "P002": "val", "P003": "test"})
+                         {"P001": "train", "P002": "train", "P003": "val",
+                          "P004": "test"})
         self.assertIsNone(split.frozen_test)
 
 

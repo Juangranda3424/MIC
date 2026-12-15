@@ -1,6 +1,6 @@
 {
   "name": "own_recordings",
-  "description": "Team recordings named per recording_plan/shot_list.csv. Own data_root (ml/datasets/own_recordings) so its interim, labels, reports and runs never overwrite UCLM outputs. Split by location (P001 train, P002 val, P003 test) with the split config in extra_args; freeze its test set after the first run. The profile has no native labels: weapons are labelled in the CVAT review, and the run pauses for it like for every dataset. Edit raw_input or pass --raw-input DIR. Run from the repository root: the split config path in extra_args is relative to it.",
+  "description": "Team recordings named per recording_plan/shot_list.csv. Own data_root (ml/datasets/own_recordings) so its interim, labels, reports and runs never overwrite UCLM outputs. Split by location (P001 and P002 train, P003 val, P004 test) with the split config in extra_args; freeze its test set after the first run. The profile has no native labels: weapons are labelled in the CVAT review, and the run pauses for it like for every dataset. Edit raw_input or pass --raw-input DIR. Run from the repository root: the split config path in extra_args is relative to it.",
   "profile": "own_recordings",
   "raw_input": "EDIT_ME/path/to/own/recordings",
   "data_root": "ml/datasets/own_recordings",
