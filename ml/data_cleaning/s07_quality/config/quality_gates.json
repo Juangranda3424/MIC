@@ -16,6 +16,9 @@
     "gradient_threshold": 40.0,
     "max_side": 320
   },
+  "onp_overlap": {
+    "iou_threshold": 0.5
+  },
   "gates": [
     {
       "id": "integrity",
@@ -57,6 +60,11 @@
     {
       "id": "anonymization",
       "description": "Faces are anonymized (stage 3).",
+      "severity": "warning"
+    },
+    {
+      "id": "onp_weapon_overlap",
+      "description": "No objeto_no_peligroso box overlaps a weapon box of the same frame at or above the IoU threshold.",
       "severity": "warning"
     }
   ]

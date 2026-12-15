@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import unittest
 
+from ml.data_cleaning.s05a_preannotate.domain.config import PreannotateConfig
 from ml.data_cleaning.s05a_preannotate.domain.errors import PreannotateError
 from ml.data_cleaning.s05a_preannotate.domain.proposals import Detection, to_proposal
 
@@ -44,6 +45,39 @@ class ToProposalTest(unittest.TestCase):
                     Detection("bottle", 0.9, 0, math.inf, 9, 9)):
             with self.subTest(det=det), self.assertRaises(PreannotateError):
                 to_proposal("coco", det, 640, 480, 0.25)
+
+
+SAM3_CONFIG = PreannotateConfig.from_dict({
+    "confidence": 0.25, "imgsz": 640, "device": None,
+    "detectors": {"yoloe": {"weights": "e.pt"},
+                  "sam3": {"weights": "sam3.pt", "objects": ["escoba"]}}})
+
+
+class Sam3RoutingTest(unittest.TestCase):
+    def test_sam3_detection_of_a_routed_object(self):
+        p = to_proposal("sam3", Detection("broom", 0.7, 0, 0, 5, 100), 640, 480, 0.25,
+                        objects=SAM3_CONFIG.objects("sam3"))
+        self.assertEqual((p.object_key, p.class_name, p.detector, p.query),
+                         ("escoba", "objeto_no_peligroso", "sam3", "broom"))
+
+    def test_sam3_query_of_an_object_not_routed_to_it_is_an_error(self):
+        for query in ("keys", "cell phone"):
+            with self.subTest(query=query), self.assertRaises(PreannotateError) as ctx:
+                to_proposal("sam3", Detection(query, 0.9, 0, 0, 9, 9), 640, 480, 0.25,
+                            objects=SAM3_CONFIG.objects("sam3"))
+            self.assertIn(f"sam3 query {query!r} is not a non-dangerous object", str(ctx.exception))
+
+    def test_sam3_without_routed_objects_is_an_error(self):
+        with self.assertRaises(PreannotateError):
+            to_proposal("sam3", Detection("broom", 0.9, 0, 0, 9, 9), 640, 480, 0.25)
+
+    def test_yoloe_query_of_an_object_routed_to_sam3_is_an_error(self):
+        with self.assertRaises(PreannotateError):
+            to_proposal("yoloe", Detection("broom", 0.9, 0, 0, 9, 9), 640, 480, 0.25,
+                        objects=SAM3_CONFIG.objects("yoloe"))
+        p = to_proposal("yoloe", Detection("keys", 0.9, 0, 0, 9, 9), 640, 480, 0.25,
+                        objects=SAM3_CONFIG.objects("yoloe"))
+        self.assertEqual(p.object_key, "llaves")
 
 
 if __name__ == "__main__":

@@ -136,6 +136,38 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(len(read_csv(self.out / "v1" / "frames.csv")[1]), 1)
 
+    def test_sam3_proposals_and_meta(self):
+        config = self.index.with_name("config.json")
+        config.write_text(json.dumps({
+            "confidence": 0.25, "imgsz": 640, "device": None,
+            "detectors": {"coco": {"weights": "c.pt"}, "yoloe": {"weights": "e.pt"},
+                          "sam3": {"weights": "sam3.pt", "objects": ["escoba"]}}}))
+        sam3 = FakeDetector("sam3", {"A_f00012.jpg": [Detection("broom", 0.7, 5, 5, 40, 200)]})
+        configs = []
+        code, out, err = self.run_cli("--config", str(config), factory=lambda c: configs.append(c)
+                                      or [*self.detectors, sam3])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(configs[0].sam3_objects, ("escoba",))
+        _, proposals = read_csv(self.out / "v1" / "proposals.csv")
+        self.assertEqual([(p["frame_id"], p["object"], p["detector"], p["query"])
+                          for p in proposals],
+                         [("A_f00000", "celular", "coco", "cell phone"),
+                          ("A_f00012", "escoba", "sam3", "broom")])
+        meta = json.loads((self.out / "v1" / "meta.json").read_text())
+        self.assertEqual([d["detector"] for d in meta["detectors"]], ["coco", "yoloe", "sam3"])
+        self.assertEqual(meta["config"]["detectors"]["sam3"],
+                         {"weights": "sam3.pt", "objects": ["escoba"]})
+        self.assertEqual(meta["counts"]["proposals_by_detector"],
+                         {"coco": 1, "yoloe": 0, "sam3": 1})
+        self.assertIn("proposals by detector: coco 1, yoloe 0, sam3 1", out)
+
+    def test_help_mentions_the_optional_sam3_detector(self):
+        out = StringIO()
+        with redirect_stdout(out), self.assertRaises(SystemExit):
+            main(["--help"])
+        self.assertIn("sam3", out.getvalue())
+        self.assertIn("SAM 3", out.getvalue())
+
 
 class BuildDetectorsTest(unittest.TestCase):
     def test_missing_ultralytics_gives_install_hint(self):

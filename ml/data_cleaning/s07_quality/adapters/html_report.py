@@ -289,13 +289,33 @@ def _integrity(metrics: dict) -> str:
             f"</p></section>")
 
 
+def _onp_overlap(metrics: dict) -> str:
+    overlap = metrics["onp_weapon_overlap"]
+    rule = (f"IoU &gt;= {_e(overlap['iou_threshold'])} between an objeto_no_peligroso box "
+            f"and a weapon box of the same frame: the same object labelled as weapon and as "
+            f"non-dangerous; fix it in review.")
+    if not overlap["applicable"]:
+        return (f"<section><h2>ONP / weapon overlap</h2><p class=\"muted\">{rule}</p>"
+                f"<p class=\"muted\">Not applicable: no objeto_no_peligroso boxes.</p></section>")
+    splits = _table(["Split", "Pairs"], [[s, n] for s, n in overlap["per_split"].items()]
+                    + [["all", overlap["pairs"]]])
+    examples = (_table(["Frame", "Split", "ONP object", "Weapon class", "IoU"],
+                       [[e["frame_id"], e["split"], e["onp_object"], e["weapon_class"],
+                         e["iou"]] for e in overlap["examples"]])
+                if overlap["examples"] else "")
+    return (f"<section><h2>ONP / weapon overlap</h2><p class=\"muted\">{rule}</p>"
+            f"<p>{overlap['pairs']} pair(s) in {overlap['frames']} frame(s); "
+            f"{overlap['onp_boxes']} objeto_no_peligroso boxes.</p>{splits}{examples}</section>")
+
+
 def render_report(metrics: dict) -> str:
     """Return the whole HTML page for ``metrics`` (missing sections are skipped)."""
     sections = [_gates(metrics)]
     for key, render in (("process", _process), ("counts", _counts),
                         ("sufficiency", _sufficiency), ("background_share", _background),
                         ("coverage", _coverage), ("boxes", _boxes), ("lighting", _lighting),
-                        ("background_complexity", _complexity), ("integrity", _integrity)):
+                        ("background_complexity", _complexity), ("integrity", _integrity),
+                        ("onp_weapon_overlap", _onp_overlap)):
         if key in metrics:
             sections.append(render(metrics))
     inputs = metrics.get("inputs", {})

@@ -21,6 +21,7 @@ from ml.data_cleaning.run.pipeline import (
     option_value,
     select_stages,
 )
+from ml.data_cleaning.s00_split.adapters.json_config import load_config
 
 
 def valid_dict(**changes) -> dict:
@@ -169,6 +170,35 @@ class MockAttackPipelineTest(unittest.TestCase):
                 if arg.startswith(str(PROJECT_ROOT / "ml/datasets")):
                     with self.subTest(stage=stage, arg=arg):
                         self.assertTrue(Path(arg).is_relative_to(root))
+
+
+class OwnRecordingsPipelineTest(unittest.TestCase):
+    def setUp(self):
+        self.config = load_pipeline("own_recordings", raw_input="/videos/own")
+        self.paths = derive_paths(self.config.data_root, self.config.labels_version,
+                                  self.config.dataset_name)
+
+    def split_config_arg(self):
+        return option_value(build_argv("s00_split", self.config, self.paths), "--config")
+
+    def test_shipped_own_recordings_pipeline_has_its_own_data_root(self):
+        config = self.config
+        self.assertEqual(config.profile, "own_recordings")
+        self.assertEqual(config.data_root, PROJECT_ROOT / "ml/datasets/own_recordings")
+        self.assertNotEqual(config.data_root, load_pipeline("uclm").data_root)
+        self.assertNotEqual(config.data_root, load_pipeline("mock_attack").data_root)
+
+    def test_argv_uses_the_own_recordings_split_config(self):
+        self.assertEqual(self.split_config_arg(),
+                         "ml/data_cleaning/s00_split/config/split_groups_own_recordings.json")
+
+    def test_shipped_own_recordings_split_config_maps_the_phone_plan_locations(self):
+        split = load_config(PROJECT_ROOT / self.split_config_arg())
+        self.assertEqual(split.group_key, "location_id")
+        self.assertEqual(split.split_of_group(),
+                         {"P001": "train", "P002": "train", "P003": "val",
+                          "P004": "test"})
+        self.assertIsNone(split.frozen_test)
 
 
 class PathsTest(unittest.TestCase):

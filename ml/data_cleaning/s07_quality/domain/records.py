@@ -31,7 +31,11 @@ class FrameRecord:
 
 @dataclass(frozen=True)
 class BoxRecord:
-    """One box in frame pixels (top-left origin), from the labels ``boxes.csv``."""
+    """One box in frame pixels (top-left origin), from the labels ``boxes.csv``.
+
+    ``original_class`` is the raw native class or the ONP object (subtype); blank
+    when the labels predate that column.
+    """
 
     frame_id: str
     split: str
@@ -42,3 +46,4 @@ class BoxRecord:
     height: float
     img_width: int
     img_height: int
+    original_class: str = ""
