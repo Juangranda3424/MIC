@@ -4,9 +4,10 @@ Reads manifest.csv and a JSON config that assigns every group (by default
 ``location_id``) to exactly one split, then writes split_assignment.csv with
 one row per accepted or pending_label video. Excluded videos are skipped and
 counted. The run fails (exit 1) on an unassigned group, a group in two
-splits, a category missing from a split, a sha256 in two splits, or a test
-set that differs from the frozen one. Shared subjects and cameras missing
-from a split are printed as warnings only.
+splits, a category missing from a split (skipped when the config sets
+``"require_category_coverage": false``, e.g. a train-only dataset), a sha256 in
+two splits, or a test set that differs from the frozen one. Shared subjects and
+cameras missing from a split are printed as warnings only.
 
 ``--freeze`` records the current test set in the config; ``--unfreeze``
 clears it. Both rewrite the config file, which is committed to git.

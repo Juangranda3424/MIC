@@ -161,8 +161,11 @@ def _capture(data: CardInputs) -> list[str]:
               f"- Locations (videos): {_pairs(capture['locations'])}",
               f"- Subjects (videos): {_pairs(capture['subjects'])}",
               f"- Resolutions (videos): {_pairs(capture['resolutions'])}",
-              f"- Frame rates (videos): {_pairs(capture['fps'])}", ""]
-    return lines
+              f"- Frame rates (videos): {_pairs(capture['fps'])}"]
+    if capture.get("excluded_videos"):
+        lines.append("- Videos excluded at registration: "
+                     f"{_pairs(capture['excluded_videos'])}")
+    return lines + [""]
 
 
 def _processing(data: CardInputs) -> list[str]:

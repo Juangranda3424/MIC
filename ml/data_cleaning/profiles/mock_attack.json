@@ -1,15 +1,15 @@
 {
   "name": "mock_attack",
-  "description": "US 'Real-time gun detection in CCTV' dataset, Mock Attack subset: flat folder of <segment>_frame_<N>.jpg images (2 fps) with VOC xml beside each image; box classes Handgun, Short_rifle, Knife. License CC BY-NC 4.0; cite Salazar González et al., 'Real-time gun detection in CCTV: An open problem', Neural Networks 2020, doi 10.1016/j.neunet.2020.09.013. Every segment contains Handgun boxes, so segments default to arma_de_fuego (an organizational tag; box classes are mapped by category_map). The dataset has no location or person ids: location_id is the camera view and subject_id the continuous recording window (FromHH-MM-SSToHH-MM-SS), so segments of one recording stay together in the group split.",
+  "description": "US 'Real-time gun detection in CCTV' dataset, Mock Attack subset: flat folder of <segment>_frame_<N>.jpg images (2 fps) with VOC xml beside each image; box classes Handgun, Short_rifle, Knife; only handguns count as firearms, so every frame with a Short_rifle box is excluded (long_firearm). License CC BY-NC 4.0; cite Salazar González et al., 'Real-time gun detection in CCTV: An open problem', Neural Networks 2020, doi 10.1016/j.neunet.2020.09.013. Every segment contains Handgun boxes, so segments default to arma_de_fuego (an organizational tag; box classes are mapped by category_map). The dataset has no location or person ids: location_id is the camera view and subject_id the continuous recording window (FromHH-MM-SSToHH-MM-SS), so segments of one recording stay together in the group split.",
   "source": "public",
   "video_extensions": [".mp4"],
   "video_id_rule": {"generic_file_stem": "video"},
   "name_regex": "^(?=(?P<location>Cam\\d+))(?P<camera>Cam\\d+)-(?P<subject>From\\d{2}-\\d{2}-\\d{2}To\\d{2}-\\d{2}-\\d{2}).*$",
   "category_map": {
     "Handgun": "arma_de_fuego",
-    "Short_rifle": "arma_de_fuego",
     "Knife": "cuchillo"
   },
+  "excluded_labels": {"Short_rifle": "long_firearm"},
   "category_resolution": ["folder", "name_prefix"],
   "category_case_sensitive": true,
   "default_category": "arma_de_fuego",

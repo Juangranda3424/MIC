@@ -87,6 +87,24 @@ class MainTest(unittest.TestCase):
         self.assertEqual(self.run_main("--unfreeze"), 0)
         self.assertIsNone(self.read_config()["frozen_test"])
 
+    def test_train_only_config_runs_only_when_coverage_is_not_required(self):
+        groups = {"train": ["P1", "P2", "P3", "P4"], "val": [], "test": []}
+        self.write_config({"group_key": "location_id", "groups": groups})
+        self.assertEqual(self.run_main(), 1)
+        self.assertFalse(self.output.exists())
+        self.write_config({"group_key": "location_id", "groups": groups,
+                           "require_category_coverage": False})
+        self.assertEqual(self.run_main(), 0)
+        with self.output.open(newline="") as fh:
+            self.assertEqual({r["split"] for r in csv.DictReader(fh)}, {"train"})
+
+    def test_freeze_keeps_the_coverage_opt_out_in_the_config(self):
+        groups = {"train": ["P1", "P2", "P3", "P4"], "val": [], "test": []}
+        self.write_config({"group_key": "location_id", "groups": groups,
+                           "require_category_coverage": False})
+        self.assertEqual(self.run_main("--freeze"), 0)
+        self.assertIs(self.read_config()["require_category_coverage"], False)
+
     def test_freeze_and_unfreeze_are_exclusive(self):
         with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
             self.run_main("--freeze", "--unfreeze")

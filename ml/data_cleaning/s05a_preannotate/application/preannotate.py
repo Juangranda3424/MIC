@@ -3,9 +3,14 @@
 Only frames with status ``kept`` in frames_index.csv take part, in index order;
 with a redundancy index only rows with ``selected == true``. Every configured
 detector runs on every frame; each detection is remapped to its object
-(``common/onp_objects.py``), filtered by confidence and clipped to the frame
+(``common/onp_objects.py``; YOLOE objects routed to SAM 3 by the config belong
+to ``sam3`` only), filtered by confidence and clipped to the frame
 (``domain/proposals.py``). A frame a detector cannot read is ``unreadable``:
 it gets no proposals and is reported, and the run goes on.
+
+With native ONP boxes (the dataset's own hand-labelled objects, profile
+``onp_native_labels``) each one is also a proposal, detector ``native``, confidence 1.0,
+never filtered by confidence.
 
 The outputs are proposals, not labels: no later stage reads them until they
 are reviewed by hand.
@@ -20,8 +25,9 @@ from pathlib import Path
 
 from ...common.categories import OBJETO_NO_PELIGROSO
 from ...common.onp_objects import ONP_OBJECTS
+from ...s05_import_labels.application.native_onp import NativeOnp
 from ..domain.config import PreannotateConfig
-from ..domain.proposals import to_proposal
+from ..domain.proposals import NATIVE, native_proposal, to_proposal
 from ..ports import Detector
 
 INDEX_COLUMNS = ["frame_id", "video_id", "split", "rel_path", "width", "height", "status"]
@@ -49,23 +55,29 @@ class PreannotateResult:
     dropped_small: int = 0
     not_selected: int = 0
     detector_info: list[dict] = field(default_factory=list)
+    native: NativeOnp | None = None
+    """The native ONP boxes the run proposed (None: not requested)."""
 
 
 def preannotate(index_rows: list[dict], frames_dir: Path, detectors: list[Detector],
                 config: PreannotateConfig, redundancy_rows: list[dict] | None = None,
-                limit: int | None = None,
-                on_frame: ProgressHook | None = None) -> PreannotateResult:
+                limit: int | None = None, on_frame: ProgressHook | None = None,
+                native: NativeOnp | None = None) -> PreannotateResult:
     """Run every detector on the selected frames and collect the proposals.
 
     Args:
         index_rows: frames_index.csv rows (INDEX_COLUMNS required).
         frames_dir: Root that ``rel_path`` is relative to.
         detectors: Detectors in run order; inject fakes in tests.
-        config: Minimum confidence (the other settings belong to the detectors).
+        config: Minimum confidence and the objects of every detector (the
+            other settings belong to the detectors).
         redundancy_rows: redundancy_index.csv rows (REDUNDANCY_COLUMNS), or None
             to use every kept frame.
         limit: Process only the first ``limit`` selected frames (None = all).
         on_frame: Optional ``(number, total, frame_id)`` progress hook.
+        native: Native ONP boxes of the dataset labels (``native_onp_boxes``); each
+            becomes a proposal with detector ``native`` after the detector ones,
+            never filtered by confidence. None: not requested.
 
     Raises:
         ValueError: A kept frame is missing from the redundancy rows, ``limit``
@@ -75,11 +87,13 @@ def preannotate(index_rows: list[dict], frames_dir: Path, detectors: list[Detect
     """
     if limit is not None and limit < 1:
         raise ValueError(f"limit must be >= 1, got {limit}")
-    result = PreannotateResult(detector_info=[{"detector": d.name, **d.info} for d in detectors])
+    result = PreannotateResult(detector_info=[{"detector": d.name, **d.info} for d in detectors],
+                               native=native)
     frames = _selected_frames(index_rows, redundancy_rows, result)
     if limit is not None:
         frames = frames[:limit]
     sizes = _frame_sizes(frames)
+    objects = {d.name: config.objects(d.name) for d in detectors}
     for number, row in enumerate(frames, start=1):
         width, height = sizes[row["frame_id"]]
         proposals, status = [], OK
@@ -87,13 +101,16 @@ def preannotate(index_rows: list[dict], frames_dir: Path, detectors: list[Detect
             for detector in detectors:
                 for detection in detector.detect(frames_dir / row["rel_path"]):
                     proposal = to_proposal(detector.name, detection, width, height,
-                                           config.confidence)
+                                           config.confidence, objects[detector.name])
                     if proposal is not None:
                         proposals.append(proposal)
                     elif detection.confidence < config.confidence:
                         result.dropped_low_confidence += 1
                     else:
                         result.dropped_small += 1
+            if native is not None:
+                proposals.extend(native_proposal(box) for box in native.boxes.get(
+                    row["frame_id"], ()))
         except OSError as exc:
             proposals, status = [], UNREADABLE
             result.failures.append(f"{row['frame_id']} ({row['rel_path']}): {exc}")
@@ -114,6 +131,17 @@ def preannotate(index_rows: list[dict], frames_dir: Path, detectors: list[Detect
         if on_frame:
             on_frame(number, len(frames), row["frame_id"])
     return result
+
+
+def selected_frames(index_rows: list[dict], redundancy_rows: list[dict] | None = None,
+                    limit: int | None = None) -> list[dict]:
+    """Return the frames ``preannotate`` would process (same selection and ``limit``).
+
+    Raises:
+        ValueError: Same input errors as ``preannotate``.
+    """
+    frames = _selected_frames(index_rows, redundancy_rows, PreannotateResult())
+    return frames if limit is None else frames[:limit]
 
 
 def check_inputs(index_rows: list[dict], redundancy_rows: list[dict] | None = None,
@@ -220,11 +248,20 @@ def summary_lines(result: PreannotateResult, config: PreannotateConfig) -> list[
 
 
 def build_meta(result: PreannotateResult, config: PreannotateConfig, version: str,
-               created_at: str, inputs: dict) -> dict:
-    """Return the ``meta.json`` content of one output version (traceability, S10)."""
-    return {"version": version, "created_at": created_at, "inputs": inputs,
+               created_at: str, inputs: dict, native_labels: dict | None = None) -> dict:
+    """Return the ``meta.json`` content of one output version (traceability, S10).
+
+    With native proposals ``meta["native"]`` records their source (``native_labels``:
+    the profile's raw class → object map); ``detectors`` lists only real detectors.
+    """
+    meta = {"version": version, "created_at": created_at, "inputs": inputs,
             "config": config.to_dict(), "detectors": result.detector_info,
             "counts": _counts(result)}
+    if result.native is not None:
+        meta["native"] = {"detector": NATIVE, "confidence": 1.0, "labels": native_labels or {},
+                          "missing_label_files": result.native.missing_files,
+                          "dropped_small": result.native.dropped}
+    return meta
 
 
 def _counts(result: PreannotateResult) -> dict:
@@ -237,8 +274,9 @@ def _counts(result: PreannotateResult) -> dict:
         "proposals": len(result.proposals),
         "proposals_by_object": {obj.key: by_object[obj.key] for obj in ONP_OBJECTS
                                 if by_object[obj.key]},
-        "proposals_by_detector": {info["detector"]: by_detector[info["detector"]]
-                                  for info in result.detector_info},
+        "proposals_by_detector": {name: by_detector[name] for name in
+                                  [info["detector"] for info in result.detector_info]
+                                  + ([NATIVE] if result.native is not None else [])},
         "frames_by_split": dict(Counter(row["split"] for row in result.frames)),
         "dropped_low_confidence": result.dropped_low_confidence,
         "dropped_small": result.dropped_small,

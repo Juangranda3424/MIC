@@ -315,11 +315,22 @@ def build_argv(stage: str, config: PipelineConfig, paths: PipelinePaths,
     # s05a keeps only selected frames when the redundancy index exists.
     if stage == "s05a_preannotate" and p.redundancy.is_file():
         base[4:4] = ["--redundancy", p.redundancy]
+    # Native ONP boxes of the dataset labels are preloaded as proposals (profile key).
+    if stage == "s05a_preannotate" and _has_native_onp(config.profile):
+        base += ["--profile", config.profile, "--input", raw, "--manifest", p.manifest]
     if stage == "s05_import_labels" and config.onp_review is not None:
         base += ["--reviewed-onp", config.onp_review]
     if overwrite and stage in OVERWRITE_STAGES:
         base.append("--overwrite")
     return [str(arg) for arg in base] + list(config.extra_args.get(stage, ()))
+
+
+def _has_native_onp(profile: str) -> bool:
+    """True when the profile loads and has ``onp_native_labels`` (a bad profile fails at s00)."""
+    try:
+        return bool(load_profile(profile).onp_native_labels)
+    except ValueError:
+        return False
 
 
 def option_value(argv: list[str] | tuple[str, ...], option: str) -> str | None:

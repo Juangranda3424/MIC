@@ -372,6 +372,67 @@ class DefaultCategoryTest(unittest.TestCase):
                 self.assertInvalid(with_change(("default_category",), value), "default_category")
 
 
+def excluding_dict(**overrides) -> dict:
+    """``valid_dict()`` that also excludes two long firearm labels."""
+    data = valid_dict()
+    data["excluded_labels"] = {"Long_Gun": "long_firearm", "Rifle": "long_firearm"}
+    data.update(overrides)
+    return data
+
+
+class ExcludedLabelsTest(unittest.TestCase):
+    def assertInvalid(self, data: dict, fragment: str):
+        with self.assertRaises(ValueError) as ctx:
+            DatasetProfile.from_dict(data)
+        self.assertIn(fragment, str(ctx.exception))
+
+    def test_default_is_empty_and_omitted_from_json(self):
+        profile = DatasetProfile.from_dict(valid_dict())
+        self.assertEqual(profile.excluded_labels, {})
+        self.assertNotIn("excluded_labels", profile.to_dict())
+        self.assertEqual(profile.exclusion_reason("Gun"), "")
+
+    def test_round_trip_and_reason_lookup(self):
+        profile = DatasetProfile.from_dict(excluding_dict())
+        self.assertEqual(profile.to_dict(), excluding_dict())
+        self.assertEqual(profile.exclusion_reason("Rifle"), "long_firearm")
+        for label in ("Gun", "rifle", "", None):
+            self.assertEqual(profile.exclusion_reason(label), "", label)
+
+    def test_case_insensitive_profile_matches_any_case(self):
+        profile = DatasetProfile.from_dict(excluding_dict(category_case_sensitive=False))
+        self.assertEqual(profile.exclusion_reason("rIFLE"), "long_firearm")
+
+    def test_invalid_shapes(self):
+        for value in (["Rifle"], "Rifle", 1, None, {"": "long_firearm"}, {"Rifle": ""},
+                      {"Rifle": True}):
+            with self.subTest(value=value):
+                self.assertInvalid(excluding_dict(excluded_labels=value), "excluded_labels")
+
+    def test_label_cannot_be_mapped_and_excluded(self):
+        self.assertInvalid(excluding_dict(excluded_labels={"Gun": "long_firearm"}),
+                           "category_map")
+        self.assertInvalid(excluding_dict(excluded_labels={"gun": "long_firearm"},
+                                          category_case_sensitive=False), "category_map")
+
+    def test_case_insensitive_duplicates_need_one_reason(self):
+        self.assertInvalid(excluding_dict(excluded_labels={"Rifle": "a", "rifle": "b"},
+                                          category_case_sensitive=False), "excluded_labels")
+
+
+class ShippedExclusionTest(unittest.TestCase):
+    def test_long_firearm_labels_of_every_shipped_profile(self):
+        expected = {
+            "uclm": {"Machine_Gun": "long_firearm", "Short_rifle": "long_firearm"},
+            "mock_attack": {"Short_rifle": "long_firearm"},
+            "own_recordings": {},
+            "sohas": {},  # pistol boxes only: no long firearm label
+        }
+        shipped = {path.stem: load_profile(path.stem).excluded_labels
+                   for path in PROFILES_DIR.glob("*.json")}
+        self.assertEqual(shipped, expected)
+
+
 class MockAttackProfileTest(unittest.TestCase):
     def test_shipped_mock_attack_profile(self):
         profile = load_profile("mock_attack")
@@ -384,8 +445,9 @@ class MockAttackProfileTest(unittest.TestCase):
         self.assertEqual(profile.frames.image_extensions, (".jpg",))
         self.assertEqual(profile.frames.fps, 2)
         self.assertEqual(profile.category_map, {
-            "Handgun": "arma_de_fuego", "Short_rifle": "arma_de_fuego", "Knife": "cuchillo",
+            "Handgun": "arma_de_fuego", "Knife": "cuchillo",
         })
+        self.assertEqual(profile.excluded_labels, {"Short_rifle": "long_firearm"})
         self.assertEqual(profile.default_category, "arma_de_fuego")
         self.assertEqual((profile.labels.format, profile.labels.location), ("voc", "beside_image"))
         self.assertEqual(profile.acceptance.min_fps, 2)
@@ -409,3 +471,58 @@ class MockAttackProfileTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def native_dict(**overrides) -> dict:
+    """``valid_dict()`` that also maps two native labels to ONP objects."""
+    data = valid_dict()
+    data["onp_native_labels"] = {"phone": "celular", "banknote": "billete"}
+    data.update(overrides)
+    return data
+
+
+class OnpNativeLabelsTest(unittest.TestCase):
+    def assertInvalid(self, data: dict, fragment: str):
+        with self.assertRaises(ValueError) as ctx:
+            DatasetProfile.from_dict(data)
+        self.assertIn(fragment, str(ctx.exception))
+
+    def test_default_is_empty_and_omitted_from_json(self):
+        profile = DatasetProfile.from_dict(valid_dict())
+        self.assertEqual(profile.onp_native_labels, {})
+        self.assertNotIn("onp_native_labels", profile.to_dict())
+        self.assertIsNone(profile.onp_native_object("phone"))
+
+    def test_round_trip_and_lookup(self):
+        profile = DatasetProfile.from_dict(native_dict())
+        self.assertEqual(profile.to_dict(), native_dict())
+        self.assertEqual(profile.onp_native_object("phone"), "celular")
+        for label in ("Phone", "Gun", "", None):
+            self.assertIsNone(profile.onp_native_object(label), label)
+
+    def test_case_insensitive_profile_matches_any_case(self):
+        profile = DatasetProfile.from_dict(native_dict(category_case_sensitive=False))
+        self.assertEqual(profile.onp_native_object("PHONE"), "celular")
+
+    def test_invalid_shapes(self):
+        for value in (["phone"], "phone", 1, None, {"": "celular"}, {"phone": 3}):
+            with self.subTest(value=value):
+                self.assertInvalid(native_dict(onp_native_labels=value), "onp_native_labels")
+
+    def test_object_must_be_in_the_catalog(self):
+        self.assertInvalid(native_dict(onp_native_labels={"phone": "zeppelin"}), "zeppelin")
+
+    def test_label_cannot_also_be_mapped_or_excluded(self):
+        self.assertInvalid(native_dict(onp_native_labels={"Gun": "celular"}), "category_map")
+        self.assertInvalid(native_dict(onp_native_labels={"gun": "celular"},
+                                       category_case_sensitive=False), "category_map")
+        self.assertInvalid(native_dict(onp_native_labels={"Rifle": "celular"},
+                                       excluded_labels={"Rifle": "long_firearm"}),
+                           "excluded_labels")
+
+    def test_case_insensitive_duplicates_need_one_object(self):
+        self.assertInvalid(native_dict(onp_native_labels={"Phone": "celular", "phone": "billete"},
+                                       category_case_sensitive=False), "onp_native_labels")
+
+    def test_needs_a_labels_block(self):
+        self.assertInvalid(native_dict(labels=None), "labels")

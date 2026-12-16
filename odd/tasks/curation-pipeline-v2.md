@@ -61,5 +61,7 @@ Strategy: ask-on-risk; forecast well over 400 lines. Chain strategy: stacked-to-
 
 - Delivery (2026-10-22): 8 branches pushed, stacked PRs #15 (01 -> main) ... #22 (08 -> 07), all MERGEABLE, GitGuardian pass on #15. Conflict check: no other open PRs; only other remote branch ahead of main is feat/colab-yolo-training (test.py, docs/IA); no file ever touched by the teammate (Juangranda3424) is changed by the chain.
 
+- Redundancy review (2026-10-22, full pipeline re-run on main, exit 0): 30 pairs (train 26 / val 4, seed 42) judged by the user: same 18, different 12, over-pruning 40.0 %. Judged pairs vs `mse_to_rep`: cut 6 -> 18 pairs, 3 different (17 %), 964 redundant; cut 4 -> 14 pairs, 2 different (14 %), 828 redundant (in-sample, small, not validated). A pair judged different had MSE 1.3: global MSE misses small local changes (partial person at the frame edge). Decision (user): keep `apply: false`; the dataset keeps all 7279 frames. Optional future work: a fresh sample at a stricter cut or a local-change metric.
+
 ## Next step
 Feature complete for buildable stages. Pending user: calibration judgments, redundancy pair review, card TODOs (authors/contact), decision on anonymization (stage 3), PRs for the chain.

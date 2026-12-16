@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from ...common.categories import OBJETO_NO_PELIGROSO
-from ...common.onp_objects import object_for_query
+from ...common.onp_objects import DETECTORS, ONP_OBJECTS, OnpObject, object_for_query
 from .errors import PreannotateError
 
 MIN_AREA = 1.0  # px², after clipping (same rule as s05_import_labels)
+NATIVE = "native"
+"""Detector name of the proposals read from the dataset's own labels (not a catalog detector)."""
+NATIVE_CONFIDENCE = 1.0
 
 
 @dataclass(frozen=True)
@@ -40,13 +44,20 @@ class Proposal:
 
 
 def to_proposal(detector: str, detection: Detection, img_width: int, img_height: int,
-                min_confidence: float) -> Proposal | None:
+                min_confidence: float,
+                objects: Sequence[OnpObject] | None = None) -> Proposal | None:
     """Turn one detection into a proposal, or None when it is dropped.
 
-    The query is remapped to its object (``common/onp_objects.py``) and the
-    class is always ``objeto_no_peligroso``. A detection below
+    The query is remapped to its object and the class is always
+    ``objeto_no_peligroso``. ``objects`` are the objects ``detector`` runs
+    with (``PreannotateConfig.objects``: YOLOE without the ones routed to
+    SAM 3, SAM 3 only those); None means the catalog objects of ``detector``
+    (``common/onp_objects.py``), so ``sam3`` needs them. A detection below
     ``min_confidence`` is dropped (equal is kept); the box is clipped to the
     frame and dropped when its area is below 1 px² after clipping.
+
+    ``native`` is not a detector: its proposals come from ``native_proposal``, so
+    ``to_proposal`` rejects it like any unknown detector.
 
     Raises:
         PreannotateError: A non-finite score or coordinate, or a query that is
@@ -55,10 +66,7 @@ def to_proposal(detector: str, detection: Detection, img_width: int, img_height:
     values = (detection.confidence, detection.x1, detection.y1, detection.x2, detection.y2)
     if not all(math.isfinite(value) for value in values):
         raise PreannotateError(f"{detector} returned a non-finite detection: {detection}")
-    try:
-        obj = object_for_query(detector, detection.query)
-    except ValueError as exc:
-        raise PreannotateError(str(exc)) from None
+    obj = _object_for_query(detector, detection.query, objects)
     if detection.confidence < min_confidence:
         return None
     x1, x2 = _clip(detection.x1, img_width), _clip(detection.x2, img_width)
@@ -68,6 +76,44 @@ def to_proposal(detector: str, detection: Detection, img_width: int, img_height:
         return None
     return Proposal(obj.key, OBJETO_NO_PELIGROSO, detector, detection.query,
                     detection.confidence, x1, y1, width, height)
+
+
+def native_proposal(box) -> Proposal:
+    """Turn one native ONP box (``s05_import_labels.application.native_onp.NativeOnpBox``,
+    already placed and clipped on the frame) into a proposal.
+
+    The object is the box's ONP object key, the query its raw class and the
+    confidence 1.0; the detector confidence filter never applies to it.
+
+    Raises:
+        PreannotateError: The object key is not in the closed list.
+    """
+    if box.object_key not in {obj.key for obj in ONP_OBJECTS}:
+        raise PreannotateError(f"native box of {box.raw_class!r} maps to unknown object "
+                               f"{box.object_key!r}")
+    return Proposal(box.object_key, OBJETO_NO_PELIGROSO, NATIVE, box.raw_class,
+                    NATIVE_CONFIDENCE, box.x, box.y, box.width, box.height)
+
+
+def _object_for_query(detector: str, query: str,
+                      objects: Sequence[OnpObject] | None) -> OnpObject:
+    """Return the object ``detector`` reports as ``query``.
+
+    Raises:
+        PreannotateError: ``query`` is not one of the detector's objects.
+    """
+    if objects is None:
+        if detector in DETECTORS:
+            try:
+                return object_for_query(detector, query)
+            except ValueError as exc:
+                raise PreannotateError(str(exc)) from None
+        objects = ()
+    for obj in objects:
+        if obj.query == query:
+            return obj
+    raise PreannotateError(f"{detector} query {query!r} is not a non-dangerous object "
+                           f"routed to it")
 
 
 def _clip(value: float, limit: int) -> float:

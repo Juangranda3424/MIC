@@ -24,11 +24,15 @@ class SplitConfig:
 
     ``groups`` maps every split in ``SPLITS`` to its group values (e.g.
     location ids). ``frozen_test`` is None when the test set is not frozen.
+    ``require_category_coverage`` (default true) makes every present category
+    appear in train, val and test; false lets a dataset go to a subset of the
+    splits (e.g. train only), the other checks still run.
     """
 
     group_key: str
     groups: dict[str, tuple[str, ...]]
     frozen_test: tuple[FrozenVideo, ...] | None = None
+    require_category_coverage: bool = True
 
     @classmethod
     def from_dict(cls, data: Mapping) -> SplitConfig:
@@ -37,14 +41,16 @@ class SplitConfig:
         Args:
             data: Mapping with ``group_key``, ``groups`` (split -> list of
                 group values) and optional ``frozen_test`` (``{"videos":
-                [{"video_id", "sha256"}, ...]}`` or null).
+                [{"video_id", "sha256"}, ...]}`` or null) and
+                ``require_category_coverage`` (bool, default true).
 
         Returns:
             The validated config.
 
         Raises:
             SplitError: Missing ``group_key``, splits other than ``SPLITS``,
-                or a group listed in more than one split.
+                a group listed in more than one split, or a non-bool
+                ``require_category_coverage``.
         """
         group_key = data.get("group_key")
         if not group_key or not isinstance(group_key, str):
@@ -57,7 +63,11 @@ class SplitConfig:
             )
         groups = {split: tuple(dict.fromkeys(str(g) for g in raw_groups[split])) for split in SPLITS}
         _check_disjoint(groups)
-        return cls(group_key, groups, _parse_frozen(data.get("frozen_test")))
+        coverage = data.get("require_category_coverage", True)
+        if not isinstance(coverage, bool):
+            raise SplitError("config: 'require_category_coverage' must be true or false, "
+                             f"got {coverage!r}")
+        return cls(group_key, groups, _parse_frozen(data.get("frozen_test")), coverage)
 
     def to_dict(self) -> dict:
         """Return the JSON-ready mapping (inverse of ``from_dict``)."""
@@ -66,11 +76,14 @@ class SplitConfig:
             frozen = {"videos": [
                 {"video_id": v.video_id, "sha256": v.sha256} for v in self.frozen_test
             ]}
-        return {
+        data = {
             "group_key": self.group_key,
             "groups": {split: list(self.groups[split]) for split in SPLITS},
             "frozen_test": frozen,
         }
+        if not self.require_category_coverage:  # default stays out: existing configs unchanged
+            data["require_category_coverage"] = False
+        return data
 
     def split_of_group(self) -> dict[str, str]:
         """Return a lookup from group value to its split."""

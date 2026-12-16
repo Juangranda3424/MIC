@@ -10,6 +10,11 @@ Each object is pre-annotated by one detector (PROC-01 table):
 - ``coco``: a YOLO model pretrained on COCO, filtered to the COCO class ``query``.
 - ``yoloe``: YOLOE, open vocabulary, prompted with the text ``query``.
 
+PROC-01 fallback: a ``yoloe`` object whose YOLOE recall is below the threshold
+is pre-annotated by SAM 3 (``SAM3``) with the same text ``query``. That routing
+is opt-in per object in the pre-annotation config, not part of this list, so
+``DETECTORS`` and the lookups below only know ``coco`` and ``yoloe``.
+
 Queries are in English (COCO class names; YOLOE text prompts).
 """
 
@@ -20,6 +25,7 @@ from dataclasses import dataclass
 COCO = "coco"
 YOLOE = "yoloe"
 DETECTORS = (COCO, YOLOE)
+SAM3 = "sam3"  # fallback for yoloe objects, routed by the pre-annotation config
 
 ARMA_CORTA = "arma_corta"
 ARMA_LARGA = "arma_larga"
@@ -49,8 +55,10 @@ ONP_OBJECTS = (
     OnpObject("escoba", ARMA_LARGA, YOLOE, "broom"),
     OnpObject("baston", ARMA_LARGA, YOLOE, "walking cane"),
     OnpObject("tripode", ARMA_LARGA, YOLOE, "tripod"),
+    OnpObject("billete", ARMA_CORTA, YOLOE, "banknote"),
 )
-"""The objects in PROC-01 table order."""
+"""The objects in PROC-01 table order; ``billete`` is appended last (labelled in the Sohas
+dataset) so the earlier objects keep their order and category ids (``celular`` = 1)."""
 
 
 def onp_object(key: str) -> OnpObject:

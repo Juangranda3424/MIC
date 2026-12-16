@@ -88,6 +88,16 @@ def _anonymization(metrics: dict, params: dict) -> tuple[bool, str]:
     return bool(anon["done"]), anon.get("note", "")
 
 
+def _onp_weapon_overlap(metrics: dict, params: dict) -> tuple[bool, str]:
+    overlap = metrics["onp_weapon_overlap"]
+    if not overlap["applicable"]:
+        return True, "not applicable: no objeto_no_peligroso boxes"
+    splits = ", ".join(f"{s} {n}" for s, n in overlap["per_split"].items())
+    return not overlap["pairs"], (f"{overlap['pairs']} pair(s) with IoU >= "
+                                   f"{overlap['iou_threshold']} in {overlap['frames']} "
+                                   f"frame(s): {splits}")
+
+
 _RULES: dict[str, Callable[[dict, dict], tuple[bool, str]]] = {
     "integrity": _integrity,
     "class_in_every_split": _class_in_every_split,
@@ -97,6 +107,7 @@ _RULES: dict[str, Callable[[dict, dict], tuple[bool, str]]] = {
     "tiny_boxes": _tiny_boxes,
     "flags_calibrated": _flags_calibrated,
     "anonymization": _anonymization,
+    "onp_weapon_overlap": _onp_weapon_overlap,
 }
 
 

@@ -133,6 +133,35 @@ class ClassCoverageTest(unittest.TestCase):
                          {"arma_de_fuego": ["test"]})
 
 
+class ClassCoverageNotRequiredTest(unittest.TestCase):
+    def test_train_only_passes_and_says_it_was_skipped(self):
+        frames = [f for f in balanced() if f.split == "train"]
+        result = check_class_coverage(frames, required=False)
+        self.assertEqual(result.status, "pass")
+        self.assertIn("not required", result.message)
+        self.assertEqual(result.details["missing"], {"arma_de_fuego": ["val", "test"]})
+        self.assertIs(result.details["required"], False)
+
+    def test_still_fails_when_there_is_no_box_at_all(self):
+        frames = [frame("n", "train", boxes=())]
+        self.assertEqual(check_class_coverage(frames, required=False).status, "fail")
+
+    def test_default_still_requires_every_split(self):
+        frames = [f for f in balanced() if f.split == "train"]
+        self.assertEqual(check_class_coverage(frames).status, "fail")
+        self.assertNotIn("required", check_class_coverage(balanced()).details)
+
+    def test_run_checks_follows_the_config(self):
+        frames = [f for f in balanced() if f.split == "train"]
+        sha = [f"h{i}" for i in range(len(frames))]
+        hashes = DISTINCT[:len(frames)]
+
+        def coverage(config):
+            return {r.id: r.status for r in run_checks(frames, sha, hashes, config)}["class_coverage"]
+        self.assertEqual(coverage(MaterializeConfig()), "fail")
+        self.assertEqual(coverage(MaterializeConfig(require_class_coverage=False)), "pass")
+
+
 class RunChecksTest(unittest.TestCase):
     def test_counts_per_split(self):
         counts = split_counts(balanced())

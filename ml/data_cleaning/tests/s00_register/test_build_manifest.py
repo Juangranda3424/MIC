@@ -126,7 +126,7 @@ class CategoryResolutionTest(_TmpRootCase):
 
     def test_summary_by_unified_category(self):
         make_video(self.root, "Handgun", "PAH1_C1_P1_V1_HB_1", b"a", "x")
-        make_video(self.root, "Machine_Gun", "PAH1_C1_P1_V1_MG_1", b"m", "x")
+        make_video(self.root, "Handgun", "PAH1_C1_P1_V1_HB_2", b"m", "x")
         make_video(self.root, "No_Gun", "PAH1_C1_P2_V1_NG_1", b"b")
         rows, stats = self.build()
         lines = summary_lines(rows, stats)

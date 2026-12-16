@@ -49,11 +49,11 @@ def round_or_blank(value, digits: int = 3):
 
 def evaluate_row(
     row: Mapping, min_width: float = MIN_WIDTH, min_height: float = MIN_HEIGHT,
-    min_fps: float = MIN_FPS,
+    min_fps: float = MIN_FPS, excluded_reason: str = "",
 ) -> tuple[str, str]:
     """Apply the acceptance rules to one manifest row; the first failing rule wins.
 
-    Rules, in order: unreadable, duplicate, unknown_category, missing_metadata,
+    Rules, in order: excluded label (``excluded_reason``), unreadable, duplicate, unknown_category, missing_metadata,
     low_resolution, low_fps. License/consent is not a criterion: it is stated
     only in the final dataset document.
 
@@ -63,6 +63,8 @@ def evaluate_row(
         min_width: Minimum width in pixels (from the profile's ``acceptance``).
         min_height: Minimum height in pixels.
         min_fps: Minimum frame rate.
+        excluded_reason: Why the profile excludes the video's raw label
+            (``""`` when it does not); used as the ``exclusion_reason``.
 
     Returns:
         ``(status, exclusion_reason)``: ``("excluded", <code>)``,
@@ -70,6 +72,8 @@ def evaluate_row(
         (``LABELED_CATEGORIES``) without label.json, or
         ``("accepted", "")``.
     """
+    if excluded_reason:
+        return STATUS_EXCLUDED, excluded_reason
     width = as_float(row.get("width"))
     height = as_float(row.get("height"))
     fps = as_float(row.get("fps"))

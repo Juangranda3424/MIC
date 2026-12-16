@@ -84,6 +84,12 @@ class ValidateDatasetTest(unittest.TestCase):
         listings["val"] = listing("val", {})
         self.assertIn("split val has no images", validate_dataset(listings, CLASSES).errors)
 
+    def test_train_only_dataset_is_not_exportable_alone(self):
+        listings = {"train": good()["train"]}
+        errors = validate_dataset(listings, CLASSES).errors
+        self.assertIn("split val has no images", errors)
+        self.assertIn("split test has no images", errors)
+
     def test_missing_split_counts_as_empty(self):
         listings = good()
         del listings["test"]

@@ -1,0 +1,28 @@
+{
+  "name": "sohas",
+  "description": "Sohas weapon detection dataset (University of Granada), train only: flat folder of images with the VOC xml staged beside each image. Stage it with hardlinks from the downloaded Sohas_weapon-Detection folder (README, profile sohas). Own data_root (ml/datasets/sohas). Run with --to s08_materialize: a train-only dataset is not exported alone; merge it with s08b_merge into a CCTV dataset and export the merged tree. Run from the repository root: the config paths in extra_args are relative to it.",
+  "profile": "sohas",
+  "raw_input": "ml/datasets/sohas/raw/Images",
+  "data_root": "ml/datasets/sohas",
+  "labels_version": "v1",
+  "dataset_name": "sohas_v1",
+  "card_config": "sohas",
+  "extra_args": {
+    "s00_split": [
+      "--config",
+      "ml/data_cleaning/s00_split/config/split_groups_sohas.json"
+    ],
+    "s02_redundancy": [
+      "--config",
+      "ml/data_cleaning/s02_redundancy/config/redundancy_config_sohas.json"
+    ],
+    "s07_quality": [
+      "--config",
+      "ml/data_cleaning/s07_quality/config/quality_gates_train_only.json"
+    ],
+    "s08_materialize": [
+      "--config",
+      "ml/data_cleaning/s08_materialize/config/materialize_config_train_only.json"
+    ]
+  }
+}

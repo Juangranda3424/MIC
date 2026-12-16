@@ -5,7 +5,7 @@ Every image of ``proposals_coco.json`` goes to exactly one batch
 ``frames.csv``. Each batch becomes one CVAT task: flat ``<frame_id>.jpg``
 image copies and an ``instances_default.json`` in plain COCO 1.0 (ids
 renumbered per batch, ``segmentation: []``, no ``score`` / ``detector``), so
-CVAT's COCO importer accepts it. Categories are the 13 objects of
+CVAT's COCO importer accepts it. Categories are the 14 objects of
 ``common/onp_objects.py`` in list order (``celular`` = 1), matched by name.
 """
 
@@ -119,7 +119,7 @@ def cvat_coco_document(batch: ReviewBatch) -> dict:
 
 
 def labels_document() -> list[dict]:
-    """Return the CVAT raw label list (task constructor): the 13 objects in list order."""
+    """Return the CVAT raw label list (task constructor): the 14 objects in list order."""
     return [{"name": key, "attributes": []} for key in OBJECT_KEYS]
 
 
@@ -158,14 +158,14 @@ def review_instructions(batches: list[ReviewBatch]) -> str:
 Batches: {', '.join(b.batch_id for b in batches) or 'none'}. One CVAT task per batch.
 
 1. Create a task (one per `batch_NNN/`). In *Labels*, open *Raw* and paste the content of
-   `labels.json` (the 13 non-dangerous objects).
+   `labels.json` (the 14 non-dangerous objects).
 2. Upload every file of `batch_NNN/images/` as the task data (no subfolders).
 3. Open the task: *Actions* → *Upload annotations* → format **COCO 1.0** → select
    `batch_NNN/annotations/instances_default.json`. The proposals appear as boxes.
 4. Review **every** frame of the job:
    - delete false positives;
    - fix box edges and the object type (label);
-   - draw every missed instance of the 13 objects, held or not.
+   - draw every missed instance of the 14 objects, held or not.
 5. Mark the job as completed (*Menu* → *Finish the job*). Export only completed tasks: an
    imported batch counts as fully reviewed.
 6. *Actions* → *Export task dataset* → format **COCO 1.0** (*Save images* is not needed).
@@ -210,7 +210,7 @@ def category_names(categories: list, document: str) -> dict:
     """Return ``{category id: object key}``.
 
     Raises:
-        ReviewError: A category name is not one of the 13 objects.
+        ReviewError: A category name is not one of the 14 objects.
     """
     names = {}
     unknown = []

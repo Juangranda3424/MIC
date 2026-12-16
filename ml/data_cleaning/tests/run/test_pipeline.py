@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,6 +22,8 @@ from ml.data_cleaning.run.pipeline import (
     option_value,
     select_stages,
 )
+from ml.data_cleaning.common.profile import load_profile
+from ml.data_cleaning.s00_split.adapters.json_config import load_config
 
 
 def valid_dict(**changes) -> dict:
@@ -169,6 +172,94 @@ class MockAttackPipelineTest(unittest.TestCase):
                 if arg.startswith(str(PROJECT_ROOT / "ml/datasets")):
                     with self.subTest(stage=stage, arg=arg):
                         self.assertTrue(Path(arg).is_relative_to(root))
+
+
+class SohasPipelineTest(unittest.TestCase):
+    """Sohas: train-only, isolated data_root, native ONP boxes preloaded (odd/tasks/sohas-dataset.md)."""
+
+    def setUp(self):
+        self.config = load_pipeline("sohas")
+        self.paths = derive_paths(self.config.data_root, self.config.labels_version,
+                                  self.config.dataset_name)
+
+    def arg(self, stage, option):
+        return option_value(build_argv(stage, self.config, self.paths), option)
+
+    def test_shipped_sohas_pipeline_has_its_own_data_root(self):
+        self.assertEqual(self.config.profile, "sohas")
+        self.assertEqual(self.config.data_root, PROJECT_ROOT / "ml/datasets/sohas")
+        self.assertEqual(self.config.dataset_name, "sohas_v1")
+        self.assertEqual(self.config.card_config, PACKAGE_DIR / "s10_export/config/sohas_card.json")
+        self.assertTrue(self.config.card_config.is_file())
+        for other in ("uclm", "mock_attack"):
+            self.assertNotEqual(self.config.data_root, load_pipeline(other).data_root)
+
+    def test_split_config_sends_every_group_to_train_without_coverage(self):
+        split = load_config(PROJECT_ROOT / self.arg("s00_split", "--config"))
+        self.assertEqual(split.group_key, "location_id")
+        self.assertFalse(split.require_category_coverage)
+        self.assertEqual(set(split.split_of_group().values()), {"train"})
+        self.assertIn("pistol", split.split_of_group())
+
+    def test_quality_and_materialize_use_train_only_configs(self):
+        gates = json.loads((PROJECT_ROOT / self.arg("s07_quality", "--config")).read_text())
+        ids = [g["id"] for g in gates["gates"]]
+        self.assertNotIn("no_empty_split", ids)
+        self.assertNotIn("class_in_every_split", ids)
+        self.assertIn("integrity", ids)
+        materialize = json.loads(
+            (PROJECT_ROOT / self.arg("s08_materialize", "--config")).read_text())
+        self.assertIs(materialize["require_class_coverage"], False)
+
+    def test_preannotate_reads_the_native_onp_boxes(self):
+        self.assertEqual(self.arg("s05a_preannotate", "--profile"), "sohas")
+        self.assertEqual(self.arg("s05a_preannotate", "--input"),
+                         str(PROJECT_ROOT / "ml/datasets/sohas/raw/Images"))
+        self.assertEqual(self.arg("s05a_preannotate", "--manifest"),
+                         str(self.paths.manifest))
+
+    def test_profile_maps_boxes_and_segments(self):
+        profile = load_profile("sohas")
+        self.assertEqual(profile.category_map, {"pistol": "arma_de_fuego", "knife": "cuchillo"})
+        self.assertEqual(profile.onp_native_labels,
+                         {"smartphone": "celular", "monedero": "billetera",
+                          "tarjeta": "tarjeta", "billete": "billete"})
+        regex = re.compile(profile.frames.file_regex)
+        for stem, segment, frame in (("pistol_0001", "pistol", "0001"),
+                                     ("KravMagaTraining0012", "KravMagaTraining", "0012"),
+                                     ("pistola_z3v2_0007", "pistola_z3v2", "0007")):
+            with self.subTest(stem=stem):
+                match = regex.fullmatch(stem)
+                self.assertEqual((match["segment"], match["frame"]), (segment, frame))
+
+
+class OwnRecordingsPipelineTest(unittest.TestCase):
+    def setUp(self):
+        self.config = load_pipeline("own_recordings", raw_input="/videos/own")
+        self.paths = derive_paths(self.config.data_root, self.config.labels_version,
+                                  self.config.dataset_name)
+
+    def split_config_arg(self):
+        return option_value(build_argv("s00_split", self.config, self.paths), "--config")
+
+    def test_shipped_own_recordings_pipeline_has_its_own_data_root(self):
+        config = self.config
+        self.assertEqual(config.profile, "own_recordings")
+        self.assertEqual(config.data_root, PROJECT_ROOT / "ml/datasets/own_recordings")
+        self.assertNotEqual(config.data_root, load_pipeline("uclm").data_root)
+        self.assertNotEqual(config.data_root, load_pipeline("mock_attack").data_root)
+
+    def test_argv_uses_the_own_recordings_split_config(self):
+        self.assertEqual(self.split_config_arg(),
+                         "ml/data_cleaning/s00_split/config/split_groups_own_recordings.json")
+
+    def test_shipped_own_recordings_split_config_maps_the_phone_plan_locations(self):
+        split = load_config(PROJECT_ROOT / self.split_config_arg())
+        self.assertEqual(split.group_key, "location_id")
+        self.assertEqual(split.split_of_group(),
+                         {"P001": "train", "P002": "train", "P003": "val",
+                          "P004": "test"})
+        self.assertIsNone(split.frozen_test)
 
 
 class PathsTest(unittest.TestCase):
@@ -351,3 +442,60 @@ class ArgvTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NativeProposalsArgvTest(unittest.TestCase):
+    """s05a preloads the native ONP boxes only for a profile with ``onp_native_labels``."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.paths = derive_paths(self.root, "v1", "demo_v1")
+        data = load_profile("mock_attack").to_dict()
+        self.plain = self.root / "plain.json"
+        self.plain.write_text(json.dumps(data))
+        data["onp_native_labels"] = {"smartphone": "celular"}
+        self.native = self.root / "native.json"
+        self.native.write_text(json.dumps(data))
+
+    def config(self, profile) -> PipelineConfig:
+        return PipelineConfig.from_dict(valid_dict(data_root=str(self.root),
+                                                   profile=str(profile)))
+
+    def test_s05a_gets_the_profile_input_and_manifest(self):
+        config = self.config(self.native)
+        argv = build_argv("s05a_preannotate", config, self.paths, overwrite=True)
+        self.assertEqual(argv, [
+            "--index", str(self.paths.index), "--frames-dir", str(self.paths.frames_dir),
+            "--output-dir", str(self.root / "preannotations"), "--version", "v1",
+            "--profile", str(self.native), "--input", "/videos",
+            "--manifest", str(self.paths.manifest), "--overwrite"])
+
+    def test_extra_args_still_come_last(self):
+        config = PipelineConfig.from_dict(valid_dict(
+            data_root=str(self.root), profile=str(self.native),
+            extra_args={"s05a_preannotate": ["--limit", "5"]}))
+        argv = build_argv("s05a_preannotate", config, self.paths)
+        self.assertEqual(argv[-8:], ["--profile", str(self.native), "--input", "/videos",
+                                     "--manifest", str(self.paths.manifest), "--limit", "5"])
+
+    def test_without_the_key_the_command_is_unchanged(self):
+        for profile in (self.plain, "uclm", "mock_attack"):
+            with self.subTest(profile=str(profile)):
+                argv = build_argv("s05a_preannotate", self.config(profile), self.paths,
+                                  overwrite=True)
+                self.assertEqual(argv, [
+                    "--index", str(self.paths.index), "--frames-dir",
+                    str(self.paths.frames_dir), "--output-dir",
+                    str(self.root / "preannotations"), "--version", "v1", "--overwrite"])
+
+    def test_stages_that_do_not_read_the_profile_are_unchanged(self):
+        for stage in STAGES:
+            if stage in ("s00_register", "s01_extract", "s05_import_labels"):
+                continue
+            with self.subTest(stage=stage):
+                argv = build_argv(stage, self.config(self.native), self.paths)
+                self.assertEqual(
+                    argv == build_argv(stage, self.config(self.plain), self.paths),
+                    stage != "s05a_preannotate")

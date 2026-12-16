@@ -1,0 +1,47 @@
+{
+  "name": "sohas",
+  "description": "Sohas weapon detection dataset (Small Objects Handled Similarly to a weapon), OD-WeaponDetection by the University of Granada: Sohas_weapon-Detection images/ and images_test/ merged in one flat folder with the VOC xml of annotations*/xmls staged beside each image (hardlinks, see the pipeline). Close-up frames of handled objects (YouTube videos, photos), not CCTV: train only. Box classes pistol and knife map to arma_de_fuego and cuchillo; the hand-labelled smartphone, monedero, tarjeta and billete boxes are non-dangerous objects preloaded as s05a_preannotate proposals (onp_native_labels) and reviewed in CVAT like every other dataset. License CC BY 4.0 (repository License.md); cite Pérez-Hernández et al., 'Object Detection Binary Classifiers methodology based on deep learning to identify small objects handled similarly: Application in video surveillance', Knowledge-Based Systems 194, 105590 (2020), doi 10.1016/j.knosys.2020.105590. A segment is the file-name prefix before the trailing number (pistol_0001 -> pistol); it has no camera, location or person ids, so location_id, camera_id and subject_id all repeat the segment. Segments default to arma_de_fuego (an organizational tag; box classes decide the labels). Acceptance is 0x0: about 27 % of the images are smaller than 640x480 and the register checks only the first image of a segment.",
+  "source": "public",
+  "video_extensions": [
+    ".mp4"
+  ],
+  "video_id_rule": {
+    "generic_file_stem": "video"
+  },
+  "name_regex": "^(?=(?P<location>.+))(?=(?P<camera>.+))(?P<subject>.+)$",
+  "category_map": {
+    "pistol": "arma_de_fuego",
+    "knife": "cuchillo"
+  },
+  "onp_native_labels": {
+    "smartphone": "celular",
+    "monedero": "billetera",
+    "tarjeta": "tarjeta",
+    "billete": "billete"
+  },
+  "category_resolution": [
+    "folder",
+    "name_prefix"
+  ],
+  "category_case_sensitive": true,
+  "default_category": "arma_de_fuego",
+  "labels": {
+    "format": "voc",
+    "location": "beside_image",
+    "coordinate_space": "declared_image_size"
+  },
+  "acceptance": {
+    "min_width": 0,
+    "min_height": 0,
+    "min_fps": 0
+  },
+  "input_kind": "frames",
+  "frames": {
+    "file_regex": "^(?P<segment>.+?)_?(?P<frame>\\d+)$",
+    "image_extensions": [
+      ".jpg",
+      ".jpeg"
+    ],
+    "fps": 2
+  }
+}

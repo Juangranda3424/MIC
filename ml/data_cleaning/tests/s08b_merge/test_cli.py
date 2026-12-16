@@ -72,6 +72,38 @@ class MergeCliTest(unittest.TestCase):
         self.assertTrue((self.out / "data.yaml").is_file())
         self.assertTrue((self.out / "checksums.sha256").is_file())
 
+    def test_train_only_input_merges_into_a_cctv_dataset_and_exports(self):
+        train_only = make_source(self.root, "sohas", seed=200, splits=("train",))
+        code, out, err = self.run_cli(f"a={self.a}", f"sohas={train_only}")
+        self.assertEqual(code, 0, err)
+        counts = self.report()["counts"]
+        self.assertEqual({s: counts[s]["images"] for s in counts},
+                         {"train": 4, "val": 2, "test": 2})
+        self.assertEqual(self.report()["datasets"]["sohas"]["counts"]["val"]["images"], 0)
+        self.assertEqual(self.report()["status"], "pass")
+        err = StringIO()
+        with redirect_stdout(StringIO()), redirect_stderr(err):
+            code = export_main(["--dataset", str(self.out), "--card-config", str(MERGED_CARD)])
+        self.assertEqual(code, 0, err.getvalue())
+
+    def test_train_only_inputs_alone_still_fail_class_coverage(self):
+        one = make_source(self.root, "sohas", seed=200, splits=("train",))
+        two = make_source(self.root, "sohas2", seed=300, splits=("train",))
+        code, out, err = self.run_cli(f"a={one}", f"b={two}")
+        self.assertEqual(code, 1)
+        self.assertIn("class_coverage", err)
+        self.assert_nothing_written()
+
+    def test_config_cannot_waive_class_coverage_on_the_union(self):
+        one = make_source(self.root, "sohas", seed=200, splits=("train",))
+        two = make_source(self.root, "sohas2", seed=300, splits=("train",))
+        config = self.root / "relaxed.json"
+        config.write_text(json.dumps({"require_class_coverage": False}))
+        code, _, err = self.run_cli(f"a={one}", f"b={two}", extra=("--config", str(config)))
+        self.assertEqual(code, 1)
+        self.assertIn("class_coverage", err)
+        self.assert_nothing_written()
+
     def test_inputs_are_untouched(self):
         before = {name: snapshot(path) for name, path in (("a", self.a), ("b", self.b))}
         self.assertEqual(self.run_cli()[0], 0)

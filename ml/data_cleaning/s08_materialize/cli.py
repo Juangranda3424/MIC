@@ -5,7 +5,10 @@ only rows with ``selected == true``), joins them with a labels version
 (``frames.csv``, ``boxes.csv``) and the frozen split assignment, and refuses
 any frame that is not ready to train on (``unlabeled``, ``missing_in_labels``,
 absent from the labels, split different from the assignment, ...): those are
-listed and nothing is written.
+listed and nothing is written. Frames labelled ``excluded`` (profile
+``excluded_labels``) get no image and no label file and are counted by reason.
+A labels version without the ``exclusion_reason`` column is rejected (exit 2):
+import it again with the current s05_import_labels.
 
 Then it fingerprints every frame (sha256 + the stage-2 pHash) and checks
 leakage between splits (``config/materialize_config.json``): group keys,

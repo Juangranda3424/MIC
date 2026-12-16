@@ -52,8 +52,13 @@ class MergePlan:
 
 
 def combined_config(config: MaterializeConfig) -> MaterializeConfig:
-    """The s08 config with ``video_id`` as the only group key (the index has no other)."""
-    return replace(config, blocking_group_keys=("video_id",), warning_group_keys=())
+    """The s08 config with ``video_id`` as the only group key (the index has no other).
+
+    Class coverage is always required on the union, whatever the config says:
+    inputs may be train-only, the merged dataset may not.
+    """
+    return replace(config, blocking_group_keys=("video_id",), warning_group_keys=(),
+                   require_class_coverage=True)
 
 
 def plan_merge(sources: list[SourceData], config: MaterializeConfig, marker: str) -> MergePlan:

@@ -11,7 +11,9 @@ from .domain.proposals import Detection
 
 
 class Detector(Protocol):
-    """One pre-annotation detector (``coco`` or ``yoloe``, see ``common/onp_objects.py``).
+    """One pre-annotation detector (``coco``, ``yoloe`` or the optional ``sam3``).
+
+    The objects of each detector come from ``PreannotateConfig.objects``.
 
     ``name`` is the detector name of the object list; ``info`` is its
     traceability record for ``meta.json`` (weights, hash, queries, ...).

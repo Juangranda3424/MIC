@@ -8,7 +8,8 @@ from dataclasses import dataclass
 from .errors import MaterializeError
 
 _KEYS = ("blocking_group_keys", "warning_group_keys", "near_duplicate_max_hamming",
-         "near_duplicate_sample", "seed")
+         "near_duplicate_sample", "seed",
+         "require_class_coverage")
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,11 @@ class MaterializeConfig:
     Cross-split pairs with a pHash Hamming distance ``<=
     near_duplicate_max_hamming`` are reported (warning); ``near_duplicate_sample``
     of them, drawn with ``seed``, are listed for a look by hand.
+
+    ``require_class_coverage`` (default true) fails a class with boxes that is
+    missing from a split; false is for a dataset deliberately assigned to a
+    subset of the splits (e.g. train only, merged later with ``s08b_merge``,
+    which always requires coverage on the union).
     """
 
     blocking_group_keys: tuple[str, ...] = ("video_id", "location_id")
@@ -30,6 +36,7 @@ class MaterializeConfig:
     near_duplicate_max_hamming: int = 4
     near_duplicate_sample: int = 50
     seed: int = 42
+    require_class_coverage: bool = True
 
     def __post_init__(self) -> None:
         if "video_id" not in self.blocking_group_keys:
@@ -69,13 +76,18 @@ class MaterializeConfig:
         for name in ("near_duplicate_max_hamming", "near_duplicate_sample", "seed"):
             if name in data:
                 values[name] = _integer(data[name], name)
+        if "require_class_coverage" in data:
+            values["require_class_coverage"] = _boolean(data["require_class_coverage"],
+                                                        "require_class_coverage")
         return cls(**values)
 
     def to_dict(self) -> dict:
         """Return the JSON-ready mapping (inverse of ``from_dict``)."""
-        data = {name: getattr(self, name) for name in _KEYS}
+        data = {name: getattr(self, name) for name in _KEYS if name != "require_class_coverage"}
         for name in ("blocking_group_keys", "warning_group_keys"):
             data[name] = list(data[name])
+        if not self.require_class_coverage:  # default stays out: existing reports unchanged
+            data["require_class_coverage"] = False
         return data
 
 
@@ -93,4 +105,11 @@ def _integer(value, name: str) -> int:
     """Return ``value`` as int; booleans, floats and non-numbers are rejected."""
     if isinstance(value, bool) or not isinstance(value, int):
         raise MaterializeError(f"config: '{name}' must be an integer, got {value!r}")
+    return value
+
+
+def _boolean(value, name: str) -> bool:
+    """Return ``value`` when it is a real bool; other types are rejected."""
+    if not isinstance(value, bool):
+        raise MaterializeError(f"config: '{name}' must be true or false, got {value!r}")
     return value

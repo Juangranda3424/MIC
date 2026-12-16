@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ml.data_cleaning.common.onp_objects import ONP_OBJECTS
 
-from .helpers import CATEGORY_IDS, frame_id, make_proposals, read_csv, read_json, run
+from .helpers import CATEGORY_IDS, frame_id, make_proposals, read_csv, read_json, run, write_json
 
 
 class ExportTest(unittest.TestCase):
@@ -48,7 +48,7 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(self.export()[0], 0)
         doc = read_json(self.out / "r1" / "batch_001" / "annotations" / "instances_default.json")
         self.assertEqual([c["name"] for c in doc["categories"]], [o.key for o in ONP_OBJECTS])
-        self.assertEqual([c["id"] for c in doc["categories"]], list(range(1, 14)))
+        self.assertEqual([c["id"] for c in doc["categories"]], list(range(1, 15)))
         self.assertEqual([img["id"] for img in doc["images"]], [1, 2, 3, 4, 5])
         self.assertEqual(doc["images"][0], {"id": 1, "file_name": f"{frame_id('A', 0)}.jpg",
                                             "width": 64, "height": 48})
@@ -63,6 +63,28 @@ class ExportTest(unittest.TestCase):
         self.assertEqual([a["id"] for a in doc["annotations"]], [1, 2, 3])
         empty = read_json(self.out / "r1" / "batch_002" / "annotations" / "instances_default.json")
         self.assertEqual((len(empty["images"]), empty["annotations"]), (2, []))
+
+    def test_native_proposals_of_s05a_arrive_as_boxes_without_provenance(self):
+        """Native ONP boxes preloaded by s05a are ordinary proposals in the CVAT batches."""
+        coco_path = self.proposals / "proposals_coco.json"
+        document = read_json(coco_path)
+        fid = frame_id("B", 1)
+        image = next(i for i in document["images"] if i["frame_id"] == fid)
+        document["annotations"].append({
+            "id": 99, "image_id": image["id"], "category_id": CATEGORY_IDS["billete"],
+            "bbox": [3, 4, 20, 10], "area": 200, "iscrowd": 0, "score": 1.0,
+            "detector": "native"})
+        write_json(coco_path, document)
+        self.assertEqual(self.export()[0], 0)
+        doc = read_json(self.out / "r1" / "batch_001" / "annotations" / "instances_default.json")
+        names = {img["id"]: img["file_name"] for img in doc["images"]}
+        billete = [a for a in doc["annotations"] if a["category_id"] == CATEGORY_IDS["billete"]]
+        self.assertEqual([(names[a["image_id"]], a["bbox"], a["segmentation"]) for a in billete],
+                         [(f"{fid}.jpg", [3, 4, 20, 10], [])])
+        self.assertTrue(all("score" not in a and "detector" not in a
+                            for a in doc["annotations"]))
+        _, batches = read_csv(self.out / "r1" / "batches.csv")
+        self.assertEqual(sum(int(r["n_proposals"]) for r in batches), 4)
 
     def test_labels_batches_csv_and_meta(self):
         self.assertEqual(self.export()[0], 0)

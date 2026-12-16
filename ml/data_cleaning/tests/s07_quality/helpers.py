@@ -20,7 +20,7 @@ MANIFEST_COLUMNS = ["video_id", "category", "camera_id", "location_id", "subject
                     "environment", "status"]
 ASSIGNMENT_COLUMNS = ["video_id", "split"]
 LABEL_FRAME_COLUMNS = ["frame_id", "video_id", "split", "category", "label_state",
-                       "box_count", "source"]
+                       "box_count", "source", "exclusion_reason"]
 BOX_COLUMNS = ["box_id", "frame_id", "video_id", "split", "class_name", "x_min", "y_min",
                "width", "height", "img_width", "img_height", "source_annotation_id", "clipped"]
 REDUNDANCY_COLUMNS = ["frame_id", "video_id", "split", "redundant", "selected"]
@@ -40,10 +40,11 @@ def frame(frame_id: str = "v1_f00000", video_id: str = "v1", split: str = "train
 
 def box(frame_id: str = "v1_f00000", split: str = "train", class_name: str = "arma_de_fuego",
         x: float = 10.0, y: float = 10.0, width: float = 64.0, height: float = 48.0,
-        img_width: int = 640, img_height: int = 480) -> BoxRecord:
+        img_width: int = 640, img_height: int = 480, original_class: str = "") -> BoxRecord:
     """Return one box record."""
     return BoxRecord(frame_id=frame_id, split=split, class_name=class_name, x=x, y=y,
-                     width=width, height=height, img_width=img_width, img_height=img_height)
+                     width=width, height=height, img_width=img_width, img_height=img_height,
+                     original_class=original_class)
 
 
 def write_csv(path: Path, columns: list[str], rows: list[dict]) -> None:
