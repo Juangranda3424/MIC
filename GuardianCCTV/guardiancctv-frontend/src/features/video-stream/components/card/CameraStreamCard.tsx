@@ -3,8 +3,8 @@ import { Tag } from "primereact/tag";
 import { ProgressSpinner } from "primereact/progressspinner";
 import { useVideoStream } from "../../hooks/useVideoStream";
 
-export const CameraStreamCard = ({ camera, token }: { camera: any; token: string | null }) => {
-    const { frame, isConnecting } = useVideoStream(camera?.id, token);
+export const CameraStreamCard = ({ camera }: { camera: any }) => {
+    const { frame, isConnecting } = useVideoStream(camera?.id);
     const isLive = !!frame;
 
     const header = (

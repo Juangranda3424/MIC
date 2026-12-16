@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
 import { Outlet } from "react-router-dom";
+import { ProgressSpinner } from "primereact/progressspinner";
 import { useAuth } from "../context/AuthProvider";
-import { useRefreshToken } from "../../../hooks/useRefreshToken"; 
+import { useRefreshToken } from "../../../hooks/useRefreshToken";
 
 export const PersistLogin = () => {
     const [isLoading, setIsLoading] = useState(true);
@@ -32,11 +33,26 @@ export const PersistLogin = () => {
         return () => { isMounted = false; };
     }, [auth?.accessToken, refresh]);
 
-    // Mientras intentamos recuperar la sesión, mostramos un loader
-    // Una vez termine (con éxito o fracaso), renderizamos el contenido (Outlet)
-    return (
-        <>
-            {isLoading ? <h1>Cargando sesión...</h1> : <Outlet />}
-        </>
-    );
+    if (isLoading) {
+        return (
+            <div
+                style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    height: "100vh",
+                    width: "100%",
+                }}
+            >
+                <ProgressSpinner
+                    style={{ width: "120px", height: "120px" }}
+                    strokeWidth="5"
+                    animationDuration=".8s"
+                    aria-label="Cargando sesión"
+                />
+            </div>
+        );
+    }
+
+    return <Outlet />;
 };

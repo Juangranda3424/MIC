@@ -30,3 +30,5 @@ Thumbs.db
 # Database
 *.db
 *.sqlite
+# Alert frames
+media/
