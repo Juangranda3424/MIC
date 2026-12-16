@@ -21,6 +21,7 @@ from ml.data_cleaning.run.pipeline import (
     option_value,
     select_stages,
 )
+from ml.data_cleaning.common.profile import load_profile
 from ml.data_cleaning.s00_split.adapters.json_config import load_config
 
 
@@ -380,3 +381,60 @@ class ArgvTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NativeProposalsArgvTest(unittest.TestCase):
+    """s05a preloads the native ONP boxes only for a profile with ``onp_native_labels``."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.paths = derive_paths(self.root, "v1", "demo_v1")
+        data = load_profile("mock_attack").to_dict()
+        self.plain = self.root / "plain.json"
+        self.plain.write_text(json.dumps(data))
+        data["onp_native_labels"] = {"smartphone": "celular"}
+        self.native = self.root / "native.json"
+        self.native.write_text(json.dumps(data))
+
+    def config(self, profile) -> PipelineConfig:
+        return PipelineConfig.from_dict(valid_dict(data_root=str(self.root),
+                                                   profile=str(profile)))
+
+    def test_s05a_gets_the_profile_input_and_manifest(self):
+        config = self.config(self.native)
+        argv = build_argv("s05a_preannotate", config, self.paths, overwrite=True)
+        self.assertEqual(argv, [
+            "--index", str(self.paths.index), "--frames-dir", str(self.paths.frames_dir),
+            "--output-dir", str(self.root / "preannotations"), "--version", "v1",
+            "--profile", str(self.native), "--input", "/videos",
+            "--manifest", str(self.paths.manifest), "--overwrite"])
+
+    def test_extra_args_still_come_last(self):
+        config = PipelineConfig.from_dict(valid_dict(
+            data_root=str(self.root), profile=str(self.native),
+            extra_args={"s05a_preannotate": ["--limit", "5"]}))
+        argv = build_argv("s05a_preannotate", config, self.paths)
+        self.assertEqual(argv[-8:], ["--profile", str(self.native), "--input", "/videos",
+                                     "--manifest", str(self.paths.manifest), "--limit", "5"])
+
+    def test_without_the_key_the_command_is_unchanged(self):
+        for profile in (self.plain, "uclm", "mock_attack"):
+            with self.subTest(profile=str(profile)):
+                argv = build_argv("s05a_preannotate", self.config(profile), self.paths,
+                                  overwrite=True)
+                self.assertEqual(argv, [
+                    "--index", str(self.paths.index), "--frames-dir",
+                    str(self.paths.frames_dir), "--output-dir",
+                    str(self.root / "preannotations"), "--version", "v1", "--overwrite"])
+
+    def test_stages_that_do_not_read_the_profile_are_unchanged(self):
+        for stage in STAGES:
+            if stage in ("s00_register", "s01_extract", "s05_import_labels"):
+                continue
+            with self.subTest(stage=stage):
+                argv = build_argv(stage, self.config(self.native), self.paths)
+                self.assertEqual(
+                    argv == build_argv(stage, self.config(self.plain), self.paths),
+                    stage != "s05a_preannotate")

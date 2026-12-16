@@ -7,10 +7,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from ...common.categories import OBJETO_NO_PELIGROSO
-from ...common.onp_objects import DETECTORS, OnpObject, object_for_query
+from ...common.onp_objects import DETECTORS, ONP_OBJECTS, OnpObject, object_for_query
 from .errors import PreannotateError
 
 MIN_AREA = 1.0  # px², after clipping (same rule as s05_import_labels)
+NATIVE = "native"
+"""Detector name of the proposals read from the dataset's own labels (not a catalog detector)."""
+NATIVE_CONFIDENCE = 1.0
 
 
 @dataclass(frozen=True)
@@ -53,6 +56,9 @@ def to_proposal(detector: str, detection: Detection, img_width: int, img_height:
     ``min_confidence`` is dropped (equal is kept); the box is clipped to the
     frame and dropped when its area is below 1 px² after clipping.
 
+    ``native`` is not a detector: its proposals come from ``native_proposal``, so
+    ``to_proposal`` rejects it like any unknown detector.
+
     Raises:
         PreannotateError: A non-finite score or coordinate, or a query that is
             not one of ``detector``'s objects.
@@ -70,6 +76,23 @@ def to_proposal(detector: str, detection: Detection, img_width: int, img_height:
         return None
     return Proposal(obj.key, OBJETO_NO_PELIGROSO, detector, detection.query,
                     detection.confidence, x1, y1, width, height)
+
+
+def native_proposal(box) -> Proposal:
+    """Turn one native ONP box (``s05_import_labels.application.native_onp.NativeOnpBox``,
+    already placed and clipped on the frame) into a proposal.
+
+    The object is the box's ONP object key, the query its raw class and the
+    confidence 1.0; the detector confidence filter never applies to it.
+
+    Raises:
+        PreannotateError: The object key is not in the closed list.
+    """
+    if box.object_key not in {obj.key for obj in ONP_OBJECTS}:
+        raise PreannotateError(f"native box of {box.raw_class!r} maps to unknown object "
+                               f"{box.object_key!r}")
+    return Proposal(box.object_key, OBJETO_NO_PELIGROSO, NATIVE, box.raw_class,
+                    NATIVE_CONFIDENCE, box.x, box.y, box.width, box.height)
 
 
 def _object_for_query(detector: str, query: str,

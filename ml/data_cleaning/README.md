@@ -319,6 +319,8 @@ Runtime: `ultralytics` (with `torch`) is optional and imported only by `adapters
 
 Tests mirror the layers under `tests/s05a_preannotate/` and use a fake detector.
 
+Native ONP proposals (S3 of `odd/tasks/sohas-dataset.md`): with `--profile <name> --input <raw root> --manifest <manifest.csv>` (all three together, else exit 2; the profile must have `onp_native_labels`), the stage also reads the dataset's own hand-labelled ONP boxes from the label files of the selected frames (the frames index then needs `source_frame`). Each becomes a proposal with `detector=native`, confidence 1.0, the raw class as `query` and the mapped object, after the detector proposals and outside the confidence filter, so it appears drawn in the CVAT review batches. `meta.json` adds `native` (labels map, missing files, dropped boxes) and `inputs.native`; `counts.proposals_by_detector` gains `native`. `run/` passes the three flags automatically when the pipeline's profile has the key. `s06b_detector_recall` ignores `native` proposals.
+
 ### `s05r_review/` (stage 5r, review exchange with CVAT)
 
 PROC-01 requires every pre-annotation to be reviewed by hand before training (S5). This stage moves the s05a proposals into CVAT and the reviewed boxes back. The reviewed boxes are not read by `s05_import_labels` yet (T4), and `run/` does not run this stage. Stdlib only: no `ultralytics` / `torch`.
@@ -417,6 +419,8 @@ UCLM evidence: `image_id = source_frame + 1` on all 279 label files; each file d
 | `cli.py`, `__main__.py` | Argument parsing, profile loading and exit codes only. |
 
 Tests mirror the layers under `tests/s05_import_labels/`.
+
+A native box whose raw class is in the profile's `onp_native_labels` (e.g. Sohas: `smartphone` → `celular`, `monedero` → `billetera`, `tarjeta` → `tarjeta`, `billete` → `billete`) is not imported: it is skipped and counted (`skipped_onp_native` in the summary and `meta.boxes`); those objects arrive only through the reviewed ONP source (`--reviewed-onp`), after being preloaded as `s05a_preannotate` proposals.
 
 ### `s06_onp_inventory/` (stage 6: reviewed non-dangerous objects and gaps)
 

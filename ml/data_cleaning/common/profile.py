@@ -18,7 +18,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .categories import UNIFIED_CATEGORIES, excluded_reason
+from .onp_objects import ONP_OBJECTS
 
+ONP_KEYS = frozenset(obj.key for obj in ONP_OBJECTS)
 PROFILES_DIR = Path(__file__).resolve().parents[1] / "profiles"
 
 SOURCES = ("public", "own")
@@ -41,7 +43,7 @@ _TOP_REQUIRED = (
 )
 _TOP_OPTIONAL = (
     "description", "labels", "category_case_sensitive", "input_kind", "frames",
-    "default_category", "excluded_labels",
+    "default_category", "excluded_labels", "onp_native_labels",
 )
 
 
@@ -293,6 +295,33 @@ def _excluded_labels(value, category_map: dict[str, str], case_sensitive: bool) 
     return dict(value)
 
 
+def _onp_native_labels(value, category_map: dict[str, str], excluded: dict[str, str],
+                       case_sensitive: bool, has_labels: bool) -> dict[str, str]:
+    """Validate ``onp_native_labels``: raw label → ONP object key, disjoint from the other maps."""
+    if not isinstance(value, Mapping):
+        raise ValueError(f"onp_native_labels: expected an object, got {value!r}")
+    if value and not has_labels:
+        raise ValueError("onp_native_labels: needs a labels block (the labels hold these boxes)")
+    fold = str if case_sensitive else str.casefold
+    mapped = {fold(raw) for raw in category_map}
+    dropped = {fold(raw) for raw in excluded}
+    objects: dict[str, str] = {}
+    for raw, key in value.items():
+        _string(raw, "onp_native_labels key")
+        _string(key, f"onp_native_labels[{raw!r}]")
+        if key not in ONP_KEYS:
+            raise ValueError(f"onp_native_labels[{raw!r}]: {key!r} is not an object of the "
+                             f"closed list {sorted(ONP_KEYS)}")
+        if fold(raw) in mapped:
+            raise ValueError(f"onp_native_labels[{raw!r}]: the label is also in category_map")
+        if fold(raw) in dropped:
+            raise ValueError(f"onp_native_labels[{raw!r}]: the label is also in excluded_labels")
+        if objects.setdefault(fold(raw), key) != key:
+            raise ValueError(f"onp_native_labels: {raw!r} collides with another key when "
+                             "case-insensitive")
+    return dict(value)
+
+
 def _default_category(value) -> str | None:
     """Validate ``default_category``: null (default) or one unified category."""
     if value is None:
@@ -333,6 +362,16 @@ class DatasetProfile:
     frames: FramesSpec | None = None
     default_category: str | None = None
     excluded_labels: dict[str, str] = field(default_factory=dict)
+    onp_native_labels: dict[str, str] = field(default_factory=dict)
+
+    def onp_native_object(self, label: str | None) -> str | None:
+        """ONP object key of a native box class that is pre-annotated, else None."""
+        label = label or ""
+        if self.category_case_sensitive:
+            return self.onp_native_labels.get(label)
+        folded = label.casefold()
+        return next((v for k, v in self.onp_native_labels.items() if k.casefold() == folded),
+                    None)
 
     def exclusion_reason(self, label: str | None) -> str:
         """Why data with this raw label is excluded; ``""`` when it is not."""
@@ -357,6 +396,8 @@ class DatasetProfile:
             raise ValueError(f"labels.location: {labels.location!r} does not fit input_kind "
                              f"{input_kind!r} (use {INPUT_LABEL_LOCATION[input_kind]!r})")
         category_map = _category_map(data["category_map"], case_sensitive)
+        excluded = _excluded_labels(data.get("excluded_labels", {}), category_map,
+                                    case_sensitive)
         return cls(
             name=_string(data["name"], "name"),
             description=_string(data.get("description", ""), "description", allow_empty=True),
@@ -373,8 +414,9 @@ class DatasetProfile:
             input_kind=input_kind,
             frames=frames,
             default_category=_default_category(data.get("default_category")),
-            excluded_labels=_excluded_labels(data.get("excluded_labels", {}), category_map,
-                                             case_sensitive),
+            excluded_labels=excluded,
+            onp_native_labels=_onp_native_labels(data.get("onp_native_labels", {}), category_map,
+                                                 excluded, case_sensitive, labels is not None),
         )
 
     def to_dict(self) -> dict:
@@ -382,7 +424,8 @@ class DatasetProfile:
 
         ``input_kind`` and ``frames`` appear only for image-sequence profiles,
         so the JSON form of a video profile is the same as before they existed;
-        ``default_category`` and ``excluded_labels`` likewise appear only when set.
+        ``default_category``, ``excluded_labels`` and ``onp_native_labels`` likewise appear only
+        when set.
         """
         data = {
             "name": self.name,
@@ -404,6 +447,8 @@ class DatasetProfile:
             data["default_category"] = self.default_category
         if self.excluded_labels:
             data["excluded_labels"] = dict(self.excluded_labels)
+        if self.onp_native_labels:
+            data["onp_native_labels"] = dict(self.onp_native_labels)
         return data
 
 

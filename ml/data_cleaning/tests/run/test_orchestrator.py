@@ -10,6 +10,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ml.data_cleaning.common.profile import load_profile
 from ml.data_cleaning.run.orchestrator import run_pipeline
 from ml.data_cleaning.run.pipeline import STAGES, PipelineConfig, derive_paths
 
@@ -182,6 +183,31 @@ class OrchestratorTest(unittest.TestCase):
         self.assertEqual(out.count("CHECKPOINT"), 2)
 
     # --- ONP pre-annotation and review (L20) ---
+
+    def test_dry_run_shows_the_native_inputs_of_s05a(self):
+        data = load_profile("mock_attack").to_dict()
+        plain = self.root / "plain.json"
+        plain.write_text(json.dumps(data), encoding="utf-8")
+        data["onp_native_labels"] = {"smartphone": "celular"}
+        native = self.root / "native.json"
+        native.write_text(json.dumps(data), encoding="utf-8")
+        shown = {}
+        for name, profile in (("plain", plain), ("native", native)):
+            config = PipelineConfig.from_dict({
+                "name": "demo", "profile": str(profile), "raw_input": "/videos",
+                "data_root": str(self.root / "data"), "labels_version": "v1",
+                "dataset_name": "demo_v1", "card_config": "uclm"})
+            out = io.StringIO()
+            with redirect_stdout(out), redirect_stderr(io.StringIO()):
+                run_pipeline(config, ["s05a_preannotate"], runners=FakeStages().runners(),
+                             clock=Clock(), now=lambda: NOW, dry_run=True)
+            shown[name] = next(line for line in out.getvalue().splitlines()
+                               if "ml.data_cleaning.s05a_preannotate " in line)
+        paths = derive_paths(self.root / "data", "v1", "demo_v1")
+        self.assertNotIn("--profile", shown["plain"])
+        self.assertTrue(shown["native"].startswith(shown["plain"].rstrip()))
+        self.assertTrue(shown["native"].endswith(
+            f"--profile {native} --input /videos --manifest {paths.manifest}"))
 
     def test_onp_review_skips_preannotate_and_review_and_feeds_import_labels(self):
         result, fakes, out = self.execute()

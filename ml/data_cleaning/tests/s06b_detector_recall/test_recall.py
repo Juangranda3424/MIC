@@ -99,6 +99,23 @@ class MeasureRecallTest(unittest.TestCase):
         row = row_of(measure_recall(data, RecallParams(sample_size=1)), "escoba")
         self.assertEqual((row["detected"], row["decision"]), (0, "sam3_fallback"))
 
+    def test_ignores_native_proposals_for_every_measured_detector(self):
+        native = proposal("f1", "escoba", BOX, detector="native")
+        data = one_frame("escoba", [BOX], [native])
+        row = row_of(measure_recall(data, RecallParams(sample_size=1)), "escoba")
+        self.assertEqual((row["detected"], row["decision"]), (0, "sam3_fallback"))
+        data = one_frame("celular", [BOX], [proposal("f1", "celular", BOX, detector="native")])
+        row = row_of(measure_recall(data, RecallParams(detector="coco", sample_size=1)),
+                     "celular")
+        self.assertEqual((row["instances"], row["detected"]), (1, 0))
+
+    def test_native_proposal_next_to_the_detector_one_does_not_change_the_recall(self):
+        yoloe = proposal("f1", "escoba", BOX)
+        native = proposal("f1", "escoba", FAR, detector="native")
+        data = one_frame("escoba", [BOX, FAR], [yoloe, native])
+        row = row_of(measure_recall(data, RecallParams(sample_size=1)), "escoba")
+        self.assertEqual((row["instances"], row["detected"], row["recall"]), (2, 1, "0.5000"))
+
     def test_ignores_proposals_of_another_object(self):
         data = one_frame("escoba", [BOX], [proposal("f1", "tripode", BOX)])
         result = measure_recall(data, RecallParams(sample_size=1))

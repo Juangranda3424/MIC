@@ -37,6 +37,10 @@ Label states:
 - ``missing_in_labels``: labelled video, but the frame's image id is not in the
   file, or (``beside_image``) the frame has no xml (an error; wins over the review).
 
+A native box whose class is in the profile's ``onp_native_labels`` (hand-labelled
+non-dangerous objects) is skipped and counted, never imported: those boxes arrive only
+through the reviewed ONP source (``s05a_preannotate`` preloads them in CVAT).
+
 A box whose class does not map to a category that takes boxes
 (``arma_de_fuego``, ``cuchillo``, ``objeto_no_peligroso``) is an error and is
 not written. Every box row records ``box_source`` (``native`` or
@@ -94,6 +98,7 @@ class ImportResult:
     onp_source: str | None = None
     onp_reviewed: int = 0
     excluded_labels: Counter = field(default_factory=Counter)  # raw label -> excluded frames
+    skipped_onp_native: Counter = field(default_factory=Counter)  # raw label -> skipped boxes
 
 
 def import_labels(index_rows: list[dict], manifest_rows: list[dict], input_root: Path,
@@ -217,10 +222,8 @@ def _import_beside_image(index_rows: list[dict], videos: dict[str, dict], input_
         if _excluded_video(row, video, profile, result):
             continue
         folder = video["rel_path"]
-        if folder not in folders:
-            folders[folder] = locator(input_root / folder, profile.frames.file_regex)
-        path = folders[folder].get((row["video_id"], int(row["source_frame"])))
-        document = None if path is None else reader(path)
+        document = beside_image_document(row, folder, input_root, profile, reader, locator,
+                                         folders)
         if document is None:
             result.errors.append(f"{MISSING}: {row['frame_id']} (no xml for frame "
                                  f"{row['source_frame']} of {row['video_id']} in {folder})")
@@ -229,6 +232,20 @@ def _import_beside_image(index_rows: list[dict], videos: dict[str, dict], input_
         result.label_files += 1
         (image_id,) = document.images  # one image per VOC file
         _frame(row, document, source, profile, result, onp, reviewed, image_id)
+
+
+def beside_image_document(row: dict, folder: str, input_root: Path, profile: DatasetProfile,
+                          reader: LabelReader, locator: LabelLocator,
+                          folders: dict[str, dict[tuple[str, int], Path]]) -> LabelDocument | None:
+    """Return the VOC document beside the image of one kept frame, or None when it has none.
+
+    ``folder`` is the manifest ``rel_path`` of the frame's segment; ``folders`` caches the
+    ``locator`` result per folder (shared by every frame of a run).
+    """
+    if folder not in folders:
+        folders[folder] = locator(input_root / folder, profile.frames.file_regex)
+    path = folders[folder].get((row["video_id"], int(row["source_frame"])))
+    return None if path is None else reader(path)
 
 
 def _frame(row: dict, document: LabelDocument | None, source: str, profile: DatasetProfile,
@@ -281,6 +298,9 @@ def _native_boxes(row: dict, image: LabelImage, profile: DatasetProfile,
         result.scaled_frames += 1
     count = 0
     for box in image.boxes:
+        if profile.onp_native_object(box.class_name) is not None:
+            result.skipped_onp_native[box.class_name] += 1  # arrives through the ONP review
+            continue
         unified = resolve_class(box.class_name, profile.category_map,
                                 profile.category_case_sensitive)
         if unified not in LABELED_CATEGORIES:
@@ -364,6 +384,9 @@ def summary_lines(result: ImportResult) -> list[str]:
          "kept frames reviewed (the rest are unlabeled)" if result.onp_source is not None
          else "onp review: none given, every frame is unlabeled (D2)"),
     ]
+    if result.skipped_onp_native:
+        lines.append(f"skipped native onp boxes: {sum(result.skipped_onp_native.values())} "
+                     f"({_fmt(result.skipped_onp_native)}; they arrive through the onp review)")
     excluded = _excluded(result)
     if excluded["frames"]:
         lines.append(f"excluded: {excluded['frames']} frames in {excluded['videos']} videos "
@@ -382,6 +405,11 @@ def build_meta(result: ImportResult, profile: DatasetProfile, version: str,
                created_at: str) -> dict:
     """Return the ``meta.json`` content of one output version."""
     spec = profile.labels
+    boxes = {"total": len(result.boxes), "clipped": result.clipped,
+             "dropped": result.dropped, "scaled_frames": result.scaled_frames,
+             "by_source": dict(sorted(_sources(result.boxes).items()))}
+    if result.skipped_onp_native:
+        boxes["skipped_onp_native"] = dict(sorted(result.skipped_onp_native.items()))
     return {
         "version": version,
         "profile": profile.name,
@@ -397,9 +425,7 @@ def build_meta(result: ImportResult, profile: DatasetProfile, version: str,
         "label_states": {state: _states(result.frames)[state] for state in LABEL_STATES},
         "excluded": {"labels": dict(profile.excluded_labels), **_excluded(result)},
         "classes": dict(sorted(Counter(b["class_name"] for b in result.boxes).items())),
-        "boxes": {"total": len(result.boxes), "clipped": result.clipped,
-                  "dropped": result.dropped, "scaled_frames": result.scaled_frames,
-                  "by_source": dict(sorted(_sources(result.boxes).items()))},
+        "boxes": boxes,
         "per_split": _per_split(result),
         "errors": len(result.errors),
     }
