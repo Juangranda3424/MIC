@@ -44,6 +44,18 @@ The `--profile` of the pipeline is passed to `s00_register`, `s01_extract` (it p
 
 `mock_attack` (US Real-time gun detection in CCTV, Mock Attack subset; image sequences with VOC xml) runs isolated under its own `data_root`, `ml/datasets/mock_attack`, so its `interim/`, `labels/`, `reports/`, `processed/mock_attack_v1/` and `runs/` never overwrite the UCLM outputs under `ml/datasets`. Its `extra_args` give `s00_split` the frozen `split_groups_mock_attack.json` and `s02_redundancy` `redundancy_config_mock_attack.json` (repository-relative, so run from the repository root); the card is `s10_export/config/mock_attack_card.json`. `raw_input` is the git-ignored `ml/datasets/mock_attack/raw/Images`; with the images elsewhere use `--raw-input`, e.g. `python -m ml.data_cleaning.run --pipeline mock_attack --raw-input ~/Descargas/Images`.
 
+`sohas` (Sohas weapon detection, University of Granada; close-up images with VOC xml, not CCTV) is **train only** and runs isolated under `ml/datasets/sohas`. The source keeps the xml in `annotations*/xmls/`, so stage the images and their xml side by side in the git-ignored `raw_input` with hardlinks (no extra space; same filesystem), from the downloaded `Sohas_weapon-Detection` folder:
+
+```bash
+S="<download>/OD-WeaponDetection-master/Weapons and similar handled objects/Sohas_weapon-Detection"
+D=ml/datasets/sohas/raw/Images; mkdir -p "$D"
+for p in images:annotations images_test:annotations_test; do i=${p%%:*}; a=${p#*:}
+  for f in "$S/$i"/*; do b=$(basename "$f"); ln -f "$f" "$D/$b"; ln -f "$S/$a/xmls/${b%.*}.xml" "$D/${b%.*}.xml"; done
+done
+```
+
+Its `extra_args` give `s00_split` the train-only `split_groups_sohas.json` (every segment in train, `require_category_coverage: false`), `s02_redundancy` `redundancy_config_sohas.json` (same as Mock Attack), `s07_quality` `quality_gates_train_only.json` (without `no_empty_split` and `class_in_every_split`) and `s08_materialize` `materialize_config_train_only.json` (`require_class_coverage: false`). `s05a_preannotate` gets `--profile sohas --input --manifest` so the hand-labelled `smartphone`, `monedero`, `tarjeta` and `billete` boxes are preloaded in the CVAT batches. Run it with `--to s08_materialize` and merge `processed/sohas_v1` into the CCTV datasets with `s08b_merge`; it is never exported alone. The source repository ships 83 xml without their image (withheld for anonymization): they are not staged.
+
 Add a dataset: (1) a profile in `profiles/` ([profiles/README.md](profiles/README.md)), (2) a card config in `s10_export/config/<name>_card.json`, (3) a pipeline file in `pipelines/<name>.json`; then `python -m ml.data_cleaning.run --pipeline <name> --dry-run`.
 
 ## Layout
@@ -80,7 +92,7 @@ Everything dataset-specific lives in a JSON profile under `profiles/`: video ext
 
 The model detects only handguns and knives. A profile lists the labels to remove in `excluded_labels` (`uclm`: `Machine_Gun`, `Short_rifle`; `mock_attack`: `Short_rifle`; reason `long_firearm`): videos with such a label are excluded at `s00_register`, frames with such a box at `s05_import_labels`, and none of them reaches the dataset, not even as background ([profiles/README.md](profiles/README.md), "Excluded data").
 
-Select one with `--profile <name>` (a file in `profiles/`) or `--profile path/to/file.json`; the default is `uclm`. Shipped: `uclm`, `mock_attack`, `own_recordings`. Fields and how to add a dataset: [profiles/README.md](profiles/README.md). What to record for `own_recordings` and the file name of every take: [recording_plan/README.md](recording_plan/README.md).
+Select one with `--profile <name>` (a file in `profiles/`) or `--profile path/to/file.json`; the default is `uclm`. Shipped: `uclm`, `mock_attack`, `own_recordings`, `sohas`. Fields and how to add a dataset: [profiles/README.md](profiles/README.md). What to record for `own_recordings` and the file name of every take: [recording_plan/README.md](recording_plan/README.md).
 
 License and consent are not tracked per video: they are stated only in the final dataset document (dataset card).
 

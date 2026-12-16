@@ -1,0 +1,26 @@
+{
+  "title": "Sohas handgun, knife and handled-object frames (curated, train only)",
+  "version": "v1",
+  "sources": [
+    {
+      "name": "Sohas weapon detection (OD-WeaponDetection, Sohas_weapon-Detection)",
+      "url_or_reference": "https://github.com/ari-dasci/OD-WeaponDetection; Pérez-Hernández et al. (2020), Knowledge-Based Systems 194, 105590, doi 10.1016/j.knosys.2020.105590",
+      "license": "CC BY 4.0",
+      "notes": "Close-up frames of handled objects (YouTube videos and photos) with VOC xml; pistol mapped to arma_de_fuego, knife to cuchillo; smartphone, monedero, tarjeta and billete preloaded as objeto_no_peligroso proposals and reviewed in CVAT (objects celular, billetera, tarjeta, billete). Attribute the authors (the DatasetNinja copy states CC BY-SA 4.0; the source repository states CC BY 4.0)."
+    }
+  ],
+  "consent": null,
+  "intended_use": "Academic research on weapon detection in CCTV footage: training and evaluating object detectors (Ultralytics YOLO) in internal experiments.",
+  "out_of_scope_use": "Identifying, profiling or tracking people; deployment or any decision affecting real people without anonymization and further validation; redistribution as a deliverable while faces are not anonymized.",
+  "authors": "TODO",
+  "contact": "TODO",
+  "anonymized": false,
+  "known_limitations": [
+    "Not CCTV: close-up frames of handled objects, used for train only; val and test come from the CCTV datasets after s08b_merge.",
+    "The source has no camera, location or person ids: a segment is the file-name prefix, so near-identical people and scenes can appear across segments.",
+    "About 27 % of the images are smaller than 640x480 (acceptance is 0x0).",
+    "billete is non-dangerous object 14, added for this dataset (not in the original PROC-01 list of 13).",
+    "Near-duplicate redundancy is applied (stage 2, max_mse 1.2): consecutive near-identical frames are deselected.",
+    "Images contain faces: anonymization (stage 3) has not been done."
+  ]
+}

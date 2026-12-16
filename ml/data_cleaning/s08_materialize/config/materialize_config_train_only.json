@@ -1,0 +1,14 @@
+{
+  "blocking_group_keys": [
+    "video_id",
+    "location_id"
+  ],
+  "warning_group_keys": [
+    "subject_id",
+    "camera_id"
+  ],
+  "near_duplicate_max_hamming": 4,
+  "near_duplicate_sample": 50,
+  "seed": 42,
+  "require_class_coverage": false
+}

@@ -426,6 +426,7 @@ class ShippedExclusionTest(unittest.TestCase):
             "uclm": {"Machine_Gun": "long_firearm", "Short_rifle": "long_firearm"},
             "mock_attack": {"Short_rifle": "long_firearm"},
             "own_recordings": {},
+            "sohas": {},  # pistol boxes only: no long firearm label
         }
         shipped = {path.stem: load_profile(path.stem).excluded_labels
                    for path in PROFILES_DIR.glob("*.json")}

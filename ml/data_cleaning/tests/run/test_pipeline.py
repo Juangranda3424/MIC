@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -171,6 +172,65 @@ class MockAttackPipelineTest(unittest.TestCase):
                 if arg.startswith(str(PROJECT_ROOT / "ml/datasets")):
                     with self.subTest(stage=stage, arg=arg):
                         self.assertTrue(Path(arg).is_relative_to(root))
+
+
+class SohasPipelineTest(unittest.TestCase):
+    """Sohas: train-only, isolated data_root, native ONP boxes preloaded (odd/tasks/sohas-dataset.md)."""
+
+    def setUp(self):
+        self.config = load_pipeline("sohas")
+        self.paths = derive_paths(self.config.data_root, self.config.labels_version,
+                                  self.config.dataset_name)
+
+    def arg(self, stage, option):
+        return option_value(build_argv(stage, self.config, self.paths), option)
+
+    def test_shipped_sohas_pipeline_has_its_own_data_root(self):
+        self.assertEqual(self.config.profile, "sohas")
+        self.assertEqual(self.config.data_root, PROJECT_ROOT / "ml/datasets/sohas")
+        self.assertEqual(self.config.dataset_name, "sohas_v1")
+        self.assertEqual(self.config.card_config, PACKAGE_DIR / "s10_export/config/sohas_card.json")
+        self.assertTrue(self.config.card_config.is_file())
+        for other in ("uclm", "mock_attack"):
+            self.assertNotEqual(self.config.data_root, load_pipeline(other).data_root)
+
+    def test_split_config_sends_every_group_to_train_without_coverage(self):
+        split = load_config(PROJECT_ROOT / self.arg("s00_split", "--config"))
+        self.assertEqual(split.group_key, "location_id")
+        self.assertFalse(split.require_category_coverage)
+        self.assertEqual(set(split.split_of_group().values()), {"train"})
+        self.assertIn("pistol", split.split_of_group())
+
+    def test_quality_and_materialize_use_train_only_configs(self):
+        gates = json.loads((PROJECT_ROOT / self.arg("s07_quality", "--config")).read_text())
+        ids = [g["id"] for g in gates["gates"]]
+        self.assertNotIn("no_empty_split", ids)
+        self.assertNotIn("class_in_every_split", ids)
+        self.assertIn("integrity", ids)
+        materialize = json.loads(
+            (PROJECT_ROOT / self.arg("s08_materialize", "--config")).read_text())
+        self.assertIs(materialize["require_class_coverage"], False)
+
+    def test_preannotate_reads_the_native_onp_boxes(self):
+        self.assertEqual(self.arg("s05a_preannotate", "--profile"), "sohas")
+        self.assertEqual(self.arg("s05a_preannotate", "--input"),
+                         str(PROJECT_ROOT / "ml/datasets/sohas/raw/Images"))
+        self.assertEqual(self.arg("s05a_preannotate", "--manifest"),
+                         str(self.paths.manifest))
+
+    def test_profile_maps_boxes_and_segments(self):
+        profile = load_profile("sohas")
+        self.assertEqual(profile.category_map, {"pistol": "arma_de_fuego", "knife": "cuchillo"})
+        self.assertEqual(profile.onp_native_labels,
+                         {"smartphone": "celular", "monedero": "billetera",
+                          "tarjeta": "tarjeta", "billete": "billete"})
+        regex = re.compile(profile.frames.file_regex)
+        for stem, segment, frame in (("pistol_0001", "pistol", "0001"),
+                                     ("KravMagaTraining0012", "KravMagaTraining", "0012"),
+                                     ("pistola_z3v2_0007", "pistola_z3v2", "0007")):
+            with self.subTest(stem=stem):
+                match = regex.fullmatch(stem)
+                self.assertEqual((match["segment"], match["frame"]), (segment, frame))
 
 
 class OwnRecordingsPipelineTest(unittest.TestCase):
