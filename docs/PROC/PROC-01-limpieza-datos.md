@@ -93,6 +93,7 @@ Se definieron tres clases: arma de fuego, cuchillo y objeto no peligroso. La cla
 | Tarjeta | Arma corta | YOLOE | |
 | Secador | Arma corta | YOLO (COCO) | |
 | Taladro | Arma corta | YOLOE | |
+| Billete | Arma corta | YOLOE | |
 
 De acuerdo con Ultralytics (s. f.-a), "todas las instancias de todas las clases en todas las imágenes deben estar etiquetadas", por lo que cada imagen se anotó de forma completa: se etiquetó toda instancia de un objeto de la lista presente en la imagen, esté o no en manos de una persona. Además, se incorporó un ___ % de imágenes de fondo, dentro del rango de 0 a 10 % recomendado por la misma guía. Estas imágenes son escenas reales sin ninguna instancia de las tres clases, se incluyen sin etiquetas y su función es reducir los falsos positivos.
 
