@@ -10,7 +10,8 @@ upstream by reassigning whole groups in ``s00_split``, never single frames.
 3. Near-duplicates: cross-split frame pairs whose pHash differ by at most
    ``max_hamming`` bits warn, with the count per split pair and a seeded sample.
 4. Class coverage: every detection class with boxes anywhere must have boxes
-   in every split, else fail.
+   in every split, else fail (unless the config sets
+   ``require_class_coverage`` to false; a dataset with no box at all still fails).
 """
 
 from __future__ import annotations
@@ -146,8 +147,13 @@ def check_near_duplicates(frame_ids: list[str], splits: list[str], hashes,
 
 
 def check_class_coverage(frames: list[SelectedFrame],
-                         splits: tuple[str, ...] = KNOWN_SPLITS) -> CheckResult:
-    """Fail when a detection class with boxes somewhere has no box in some split."""
+                         splits: tuple[str, ...] = KNOWN_SPLITS,
+                         required: bool = True) -> CheckResult:
+    """Fail when a detection class with boxes somewhere has no box in some split.
+
+    With ``required`` false the missing splits are only reported (status pass,
+    ``details["required"]`` false); having no box anywhere still fails.
+    """
     boxes: dict[str, Counter] = defaultdict(Counter)
     for frame in frames:
         for box in frame.boxes:
@@ -161,6 +167,9 @@ def check_class_coverage(frames: list[SelectedFrame],
         return CheckResult("class_coverage", FAIL, "no box in any split", details)
     if missing:
         listed = ", ".join(f"{n} not in {'/'.join(s)}" for n, s in missing.items())
+        if not required:
+            return CheckResult("class_coverage", PASS, f"not required by the config: {listed}",
+                               {**details, "required": False})
         return CheckResult("class_coverage", FAIL, listed, details)
     return CheckResult("class_coverage", PASS,
                        f"{', '.join(table)} in every split", details)
@@ -192,7 +201,7 @@ def run_checks(frames: list[SelectedFrame], sha256s: list[str], phashes,
     results.append(check_near_duplicates(ids, splits, phashes,
                                          config.near_duplicate_max_hamming,
                                          config.near_duplicate_sample, config.seed))
-    results.append(check_class_coverage(frames))
+    results.append(check_class_coverage(frames, required=config.require_class_coverage))
     return results
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import re
 import tempfile
@@ -15,7 +16,7 @@ from PIL import Image
 
 from ml.data_cleaning.s07_quality.adapters.html_report import render_report
 from ml.data_cleaning.s07_quality.adapters.image_metrics import edge_density
-from ml.data_cleaning.s07_quality.cli import default_output_dir, main
+from ml.data_cleaning.s07_quality.cli import DEFAULT_CONFIG, default_output_dir, main
 
 from .helpers import Dataset
 
@@ -96,6 +97,46 @@ class CliTest(unittest.TestCase):
         self.assertIn("integrity", err)
         self.assertTrue((self.out / "metrics.json").is_file())
         self.assertTrue((self.out / "quality_report.html").is_file())
+
+    def keep_train_only(self) -> None:
+        """Rewrite every input of the fixture keeping only the train split's videos."""
+        d = self.data
+        train_videos = {r["video_id"] for r in d.index_rows if r["split"] == "train"}
+        for path in (d.manifest, d.assignment, d.redundancy, d.index,
+                     d.labels_dir / "frames.csv", d.labels_dir / "boxes.csv"):
+            with path.open(newline="") as fh:
+                reader = csv.DictReader(fh)
+                columns, rows = reader.fieldnames, list(reader)
+            with path.open("w", newline="") as fh:
+                writer = csv.DictWriter(fh, fieldnames=columns)
+                writer.writeheader()
+                writer.writerows(r for r in rows if r["video_id"] in train_videos)
+
+    def write_config(self, gate_ids: list[str]) -> Path:
+        shipped = json.loads(DEFAULT_CONFIG.read_text())
+        shipped["gates"] = [g for g in shipped["gates"] if g["id"] in gate_ids]
+        path = self.out.parent / "gates.json"
+        path.write_text(json.dumps(shipped))
+        return path
+
+    def test_train_only_dataset_blocks_on_the_default_split_gates(self):
+        self.keep_train_only()
+        code, _, err = self.run_cli()
+        self.assertEqual(code, 1)
+        self.assertIn("no_empty_split", err)
+        self.assertIn("class_in_every_split", err)
+
+    def test_train_only_dataset_passes_with_a_config_without_the_split_gates(self):
+        self.keep_train_only()
+        ids = [g["id"] for g in json.loads(DEFAULT_CONFIG.read_text())["gates"]
+               if g["id"] not in ("no_empty_split", "class_in_every_split")]
+        code, _, err = self.run_cli("--config", str(self.write_config(ids)))
+        self.assertEqual(code, 0, err)
+        metrics = json.loads((self.out / "metrics.json").read_text())
+        self.assertEqual(metrics["gate_summary"]["blocking_failed"], 0)
+        self.assertNotIn("no_empty_split", {g["id"] for g in metrics["gates"]})
+        self.assertEqual(metrics["background_share"]["val"]["frames"], 0)
+        self.assertEqual(metrics["background_share"]["train"]["frames"], 4)
 
     def test_without_optional_inputs(self):
         self.data.extract_config.unlink()

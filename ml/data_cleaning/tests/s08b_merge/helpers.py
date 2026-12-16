@@ -21,15 +21,17 @@ POSITIVE_LABEL = "0 0.500000 0.500000 0.250000 0.250000\n"
 
 
 def make_source(root: Path, prefix: str, seed: int, status: str = "pass",
-                classes: tuple[str, ...] = DETECTION_CLASSES) -> Path:
+                classes: tuple[str, ...] = DETECTION_CLASSES,
+                splits: tuple[str, ...] = SPLITS) -> Path:
     """Write an s08 output under ``root/prefix``: per split, one positive and one empty frame.
 
     Frame ids are ``<prefix>_<split>_f0000{0,1}`` in video ``<prefix>_<split>``;
-    every image is seeded noise (``seed`` onwards), so pHashes differ.
+    every image is seeded noise (``seed`` onwards), so pHashes differ. ``splits``
+    limits the splits written (e.g. ``("train",)`` for a train-only dataset).
     """
     out = root / prefix
     rows = []
-    for split in SPLITS:
+    for split in splits:
         video = f"{prefix}_{split}"
         for n, positive in enumerate((True, False)):
             frame_id = f"{video}_f{n:05d}"

@@ -153,6 +153,38 @@ class CliTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("class_coverage", err)
 
+    def keep_train_only(self):
+        keep = {"train"}
+        self.data.index_rows = [r for r in self.data.index_rows if r["split"] in keep]
+        self.data.assignment_rows = [r for r in self.data.assignment_rows if r["split"] in keep]
+        self.data.label_rows = [r for r in self.data.label_rows if r["split"] in keep]
+        self.data.box_rows = [r for r in self.data.box_rows if r["split"] in keep]
+        self.data.redundancy_rows = [r for r in self.data.redundancy_rows if r["split"] in keep]
+        self.data.write()
+
+    def test_train_only_dataset_blocks_by_default_and_passes_when_not_required(self):
+        self.keep_train_only()
+        code, _, err = self.run_cli()
+        self.assertEqual(code, 1)
+        self.assertIn("class_coverage", err)
+        config = Path(self._tmp.name) / "train_only.json"
+        config.write_text(json.dumps({"require_class_coverage": False}))
+        code, out, err = self.run_cli("--config", str(config))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(list((self.out / "images" / "train").iterdir())), 4)
+        for split in ("val", "test"):
+            self.assertEqual(list((self.out / "images" / split).glob("*")), [])
+        report = self.report()
+        self.assertEqual(report["status"], "pass")
+        by_id = {c["id"]: c["status"] for c in report["checks"]}
+        self.assertEqual(by_id["class_coverage"], "pass")
+        self.assertIs(report["config"]["require_class_coverage"], False)
+        self.assertEqual(report["counts"]["val"]["images"], 0)
+
+    def test_report_config_is_unchanged_for_a_default_run(self):
+        self.assertEqual(self.run_cli()[0], 0)
+        self.assertNotIn("require_class_coverage", self.report()["config"])
+
     def test_unreadable_inputs_and_bad_config_exit_2(self):
         self.data.index.unlink()
         self.assertEqual(self.run_cli()[0], 2)

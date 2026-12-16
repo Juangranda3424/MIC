@@ -43,6 +43,32 @@ class SplitConfigTest(unittest.TestCase):
         with self.assertRaisesRegex(SplitError, "group_key"):
             SplitConfig.from_dict({"groups": GROUPS})
 
+    def test_require_category_coverage_defaults_to_true_and_is_not_serialized(self):
+        cfg = SplitConfig.from_dict({"group_key": "location_id", "groups": GROUPS})
+        self.assertTrue(cfg.require_category_coverage)
+        self.assertNotIn("require_category_coverage", cfg.to_dict())
+
+    def test_require_category_coverage_false_round_trips(self):
+        data = {"group_key": "location_id", "groups": GROUPS,
+                "require_category_coverage": False}
+        cfg = SplitConfig.from_dict(data)
+        self.assertFalse(cfg.require_category_coverage)
+        self.assertIs(cfg.to_dict()["require_category_coverage"], False)
+        self.assertEqual(SplitConfig.from_dict(cfg.to_dict()), cfg)
+
+    def test_require_category_coverage_must_be_a_bool(self):
+        for bad in ("false", 0, 1, None, []):
+            with self.subTest(bad=bad), self.assertRaisesRegex(
+                    SplitError, "require_category_coverage.*true or false"):
+                SplitConfig.from_dict({"group_key": "location_id", "groups": GROUPS,
+                                       "require_category_coverage": bad})
+
+    def test_train_only_groups_are_valid(self):
+        cfg = SplitConfig.from_dict({
+            "group_key": "location_id", "require_category_coverage": False,
+            "groups": {"train": ["S1"], "val": [], "test": []}})
+        self.assertEqual(cfg.groups["val"], ())
+
 
 if __name__ == "__main__":
     unittest.main()

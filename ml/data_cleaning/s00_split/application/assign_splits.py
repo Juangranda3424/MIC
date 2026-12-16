@@ -26,8 +26,9 @@ class SplitResult:
 def assign_splits(manifest_rows: Iterable[Mapping], config: SplitConfig) -> SplitResult:
     """Assign rows to splits and run every check; any failing check stops the run.
 
-    Checks, in order: unassigned groups, category coverage, sha256 leakage
-    and, when the config is frozen, the frozen test set.
+    Checks, in order: unassigned groups, category coverage (skipped when the
+    config sets ``require_category_coverage`` to false), sha256 leakage and,
+    when the config is frozen, the frozen test set.
 
     Args:
         manifest_rows: Rows read from manifest.csv.
@@ -42,7 +43,8 @@ def assign_splits(manifest_rows: Iterable[Mapping], config: SplitConfig) -> Spli
     manifest_rows = list(manifest_rows)
     assigned, skipped = assign_rows(manifest_rows, config)
     excluded = excluded_videos(manifest_rows)
-    check_category_coverage(assigned)
+    if config.require_category_coverage:
+        check_category_coverage(assigned)
     check_hash_leakage(assigned)
     check_frozen_test(assigned, config, excluded)
     return SplitResult(assigned, skipped, leakage_warnings(assigned), excluded)

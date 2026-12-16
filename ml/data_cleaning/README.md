@@ -164,6 +164,8 @@ Freeze workflow: `--freeze` stores the current test video ids and hashes in the 
 
 Tests mirror the layers under `tests/s00_split/`.
 
+**Train-only datasets (opt-in).** A dataset that must only feed `train` (for example Sohas, whose close-up frames are not CCTV; `val` and `test` stay CCTV) is declared per stage. In the `s00_split` config set `"require_category_coverage": false` and leave `val` and `test` empty (`"val": [], "test": []`). This skips only the check that every category appears in all three splits; unassigned groups, sha256 leakage and the frozen test still apply. In the `s08_materialize` config set `"require_class_coverage": false`; `class_coverage` then passes as "not required" while a dataset with no boxes still fails. For `s07_quality`, run with a gates config that omits `no_empty_split` and `class_in_every_split`. A train-only dataset is not exported alone: `s10_export` still rejects empty splits. Merge it with `s08b_merge` into a CCTV dataset and export the merged tree. `s08b_merge` always requires full class coverage on the union, whatever its `--config` says.
+
 ### `s01_extract/` (stage 1: frames and technical flags)
 
 Samples every video that has a split (accepted rows of `manifest.csv` joined with `split_assignment.csv`) at a fixed fps, computes per-frame metrics and classifies each frame.

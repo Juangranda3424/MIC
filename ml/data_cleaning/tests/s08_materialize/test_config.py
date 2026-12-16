@@ -30,6 +30,23 @@ class ConfigTest(unittest.TestCase):
                                               "near_duplicate_max_hamming": 6})
         self.assertEqual(MaterializeConfig.from_dict(config.to_dict()), config)
 
+    def test_require_class_coverage_defaults_to_true_and_is_not_serialized(self):
+        config = MaterializeConfig.from_dict({})
+        self.assertTrue(config.require_class_coverage)
+        self.assertNotIn("require_class_coverage", config.to_dict())
+
+    def test_require_class_coverage_false_round_trips(self):
+        config = MaterializeConfig.from_dict({"require_class_coverage": False})
+        self.assertFalse(config.require_class_coverage)
+        self.assertIs(config.to_dict()["require_class_coverage"], False)
+        self.assertEqual(MaterializeConfig.from_dict(config.to_dict()), config)
+
+    def test_require_class_coverage_must_be_a_bool(self):
+        for bad in ("false", 0, 1, None):
+            with self.subTest(bad=bad), self.assertRaisesRegex(
+                    MaterializeError, "require_class_coverage.*true or false"):
+                MaterializeConfig.from_dict({"require_class_coverage": bad})
+
     def test_invalid(self):
         cases = [
             [],

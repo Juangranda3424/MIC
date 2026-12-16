@@ -26,9 +26,9 @@ def balanced_rows() -> list[dict]:
     return rows
 
 
-def config(frozen=None, groups=None) -> SplitConfig:
+def config(frozen=None, groups=None, **extra) -> SplitConfig:
     """Return a SplitConfig keyed by location_id."""
-    data = {"group_key": "location_id", "groups": groups or GROUPS}
+    data = {"group_key": "location_id", "groups": groups or GROUPS, **extra}
     if frozen is not None:
         data["frozen_test"] = {"videos": frozen}
     return SplitConfig.from_dict(data)
