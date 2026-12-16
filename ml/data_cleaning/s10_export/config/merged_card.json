@@ -1,5 +1,5 @@
 {
-  "title": "UCLM + US Mock Attack firearm and knife detection frames (merged, curated)",
+  "title": "UCLM + US Mock Attack + Sohas handgun, knife and non-dangerous object frames (merged, curated)",
   "version": "v1",
   "sources": [
     {
@@ -13,18 +13,25 @@
       "url_or_reference": "https://deepknowledge-us.github.io/US-Real-time-gun-detection-in-CCTV-An-open-problem-dataset/",
       "license": "CC BY-NC 4.0",
       "notes": "Dataset name 'mock_attack' in materialized_index.csv; curated as mock_attack_v1 (see its card). Cite Salazar González et al., 'Real-time gun detection in CCTV: An open problem', Neural Networks 2020, doi 10.1016/j.neunet.2020.09.013. Non-commercial use only; attribute the authors."
+    },
+    {
+      "name": "Sohas weapon detection (OD-WeaponDetection, Sohas_weapon-Detection)",
+      "url_or_reference": "https://github.com/ari-dasci/OD-WeaponDetection; Pérez-Hernández et al. (2020), Knowledge-Based Systems 194, 105590, doi 10.1016/j.knosys.2020.105590",
+      "license": "CC BY 4.0",
+      "notes": "Dataset name 'sohas' in materialized_index.csv; curated as sohas_v1 (see its card). Close-up frames, not CCTV: train split only. Attribute the authors."
     }
   ],
   "consent": null,
   "intended_use": "Academic research on weapon detection in CCTV footage: training and evaluating object detectors (Ultralytics YOLO) in internal experiments.",
-  "out_of_scope_use": "Commercial use (both source licenses are non-commercial); identifying, profiling or tracking people; deployment or any decision affecting real people without anonymization and further validation; redistribution as a deliverable while faces are not anonymized.",
+  "out_of_scope_use": "Commercial use (the UCLM and Mock Attack licenses are non-commercial); identifying, profiling or tracking people; deployment or any decision affecting real people without anonymization and further validation; redistribution as a deliverable while faces are not anonymized.",
   "authors": "TODO",
   "contact": "TODO",
   "anonymized": false,
   "known_limitations": [
-    "arma_de_fuego means handguns only: long firearms are excluded from both sources (see their cards).",
-    "Merge of uclm_v1 and mock_attack_v1 by s08b_merge: each source keeps its own curation, split and limitations (see their cards); the merged leakage checks cover video_id, identical files, cross-split near-duplicates and class coverage only.",
-    "objeto_no_peligroso has no images or boxes; cuchillo comes only from Mock Attack and its boxes are few compared with arma_de_fuego.",
+    "arma_de_fuego means handguns only: long firearms are excluded from every source (see their cards).",
+    "Merge of uclm_v1, mock_attack_v1 and sohas_v1 by s08b_merge: each source keeps its own curation, split and limitations (see their cards); the merged leakage checks cover video_id, identical files, cross-split near-duplicates and class coverage only.",
+    "Sohas feeds train only: val and test are CCTV frames from UCLM and Mock Attack, so evaluation measures the CCTV setting.",
+    "objeto_no_peligroso boxes come from the reviewed ONP pre-annotations (and the Sohas hand-labelled smartphone, monedero, tarjeta and billete boxes): check their counts per split in this card.",
     "Images contain faces: anonymization (stage 3) has not been done."
   ]
 }
