@@ -84,7 +84,8 @@ class Sam3ConfigTest(unittest.TestCase):
         self.assertEqual([o.key for o in config.objects("sam3")], ["escoba", "baston"])
         self.assertEqual([o.query for o in config.objects("sam3")], ["broom", "walking cane"])
         self.assertEqual([o.key for o in config.objects("yoloe")],
-                         ["billetera", "llaves", "linterna", "tarjeta", "taladro", "tripode"])
+                         ["billetera", "llaves", "linterna", "tarjeta", "taladro", "tripode",
+                          "billete"])
         self.assertEqual([o.key for o in config.objects("coco")],
                          [o.key for o in objects_for_detector("coco")])
 

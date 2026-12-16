@@ -90,8 +90,8 @@ class TakeCheckTest(unittest.TestCase):
         self.assertNotIn("take_check", meta)
         lines = out.splitlines()
         self.assertEqual(lines[:3], ["datasets: uclm, own", "onp instances: train 3, val 0, test 0",
-                                     "cells below minimum: 12 of 39"])
-        self.assertEqual(len(lines), 3 + 12 + 3)
+                                     "cells below minimum: 13 of 42"])
+        self.assertEqual(len(lines), 3 + 13 + 3)
         self.assertTrue(lines[-1].startswith(f"meta written to {self.out / 'meta.json'} ("))
 
     def test_manifest_for_an_unknown_dataset_exits_2(self):

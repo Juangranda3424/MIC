@@ -28,6 +28,7 @@ taladro: insufficient_sample (0 of 2 frames, 0 instances, 0 detected, recall n/a
 escoba: sam3_fallback (2 of 2 frames, 3 instances, 1 detected, recall 0.3333)
 baston: insufficient_sample (1 of 2 frames, 1 instances, 0 detected, recall 0.0000)
 tripode: ok (2 of 2 frames, 2 instances, 1 detected, recall 0.5000)
+billete: insufficient_sample (0 of 2 frames, 0 instances, 0 detected, recall n/a)
 sam3 objects: ["escoba"]
 """
 
@@ -83,7 +84,7 @@ class CliTest(unittest.TestCase):
                                               "threshold": 0.5, "iou": 0.5})
         self.assertEqual(meta["sam3_objects"], ["escoba"])
         self.assertEqual(meta["counts"]["by_decision"],
-                         {"ok": 2, "sam3_fallback": 1, "insufficient_sample": 5})
+                         {"ok": 2, "sam3_fallback": 1, "insufficient_sample": 6})
         self.assertEqual(meta["samples"]["escoba"], ["f1", "f2"])
         self.assertIn("created_at", meta)
         self.assertEqual(sorted(p.name for p in (self.out / "v1").iterdir()),

@@ -44,7 +44,7 @@ def own() -> DatasetLabels:
 class BuildInventoryTest(unittest.TestCase):
     def test_lists_every_object_split_and_dataset_with_zeros(self):
         result = build_inventory([uclm(), own()], DEFAULT_MINIMUMS)
-        self.assertEqual(len(result.rows), 13 * 3 * 2)
+        self.assertEqual(len(result.rows), 14 * 3 * 2)
         self.assertEqual(list(result.rows[0]), INVENTORY_COLUMNS)
         self.assertEqual([r["object"] for r in result.rows[:6]], ["celular"] * 6)
         self.assertEqual([(r["split"], r["dataset"]) for r in result.rows[:6]],
@@ -79,8 +79,8 @@ class BuildInventoryTest(unittest.TestCase):
         self.assertEqual((llaves["instances"], llaves["minimum"], llaves["missing"]), (2, 3, 1))
         self.assertEqual(llaves["datasets"], "uclm=1;own=1")
         self.assertEqual(by_key[("llaves", "val")]["missing"], 1)
-        # 13 objects x 3 splits = 39 cells, 3 covered by celular; catalog order, then split.
-        self.assertEqual(len(result.gaps), 36)
+        # 14 objects x 3 splits = 42 cells, 3 covered by celular; catalog order, then split.
+        self.assertEqual(len(result.gaps), 39)
         self.assertEqual([g["object"] for g in result.gaps[:3]], ["billetera"] * 3)
         self.assertEqual([g["split"] for g in result.gaps[:3]], list(SPLITS))
 
@@ -98,7 +98,7 @@ class BuildInventoryTest(unittest.TestCase):
         self.assertEqual(totals["reviewed_frames"]["uclm"], {"train": 2, "val": 1, "test": 1})
         self.assertEqual(totals["reviewed_frames"]["own"], {"train": 2, "val": 0, "test": 1})
         self.assertEqual(totals["minimums"], DEFAULT_MINIMUMS)
-        self.assertEqual(totals["cells_below_minimum"], 39)
+        self.assertEqual(totals["cells_below_minimum"], 42)
 
     def test_excluded_frames_are_not_reviewed_frames(self):
         dataset = DatasetLabels("uclm", [frame_row("f1"),

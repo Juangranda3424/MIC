@@ -48,7 +48,7 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(self.export()[0], 0)
         doc = read_json(self.out / "r1" / "batch_001" / "annotations" / "instances_default.json")
         self.assertEqual([c["name"] for c in doc["categories"]], [o.key for o in ONP_OBJECTS])
-        self.assertEqual([c["id"] for c in doc["categories"]], list(range(1, 14)))
+        self.assertEqual([c["id"] for c in doc["categories"]], list(range(1, 15)))
         self.assertEqual([img["id"] for img in doc["images"]], [1, 2, 3, 4, 5])
         self.assertEqual(doc["images"][0], {"id": 1, "file_name": f"{frame_id('A', 0)}.jpg",
                                             "width": 64, "height": 48})

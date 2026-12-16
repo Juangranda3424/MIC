@@ -55,8 +55,10 @@ ONP_OBJECTS = (
     OnpObject("escoba", ARMA_LARGA, YOLOE, "broom"),
     OnpObject("baston", ARMA_LARGA, YOLOE, "walking cane"),
     OnpObject("tripode", ARMA_LARGA, YOLOE, "tripod"),
+    OnpObject("billete", ARMA_CORTA, YOLOE, "banknote"),
 )
-"""The objects in PROC-01 table order."""
+"""The objects in PROC-01 table order; ``billete`` is appended last (labelled in the Sohas
+dataset) so the earlier objects keep their order and category ids (``celular`` = 1)."""
 
 
 def onp_object(key: str) -> OnpObject:

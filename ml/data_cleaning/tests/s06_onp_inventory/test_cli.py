@@ -49,7 +49,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(err, "")
         columns, rows = read_csv(self.out / "inventory.csv")
         self.assertEqual(columns, INVENTORY_COLUMNS)
-        self.assertEqual(len(rows), 13 * 3 * 2)
+        self.assertEqual(len(rows), 14 * 3 * 2)
         celular = next(r for r in rows if (r["object"], r["split"], r["dataset"])
                        == ("celular", "train", "uclm"))
         self.assertEqual((celular["instances"], celular["frames"], celular["videos"]),
@@ -70,7 +70,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(meta["totals"]["cells_below_minimum"], len(gaps))
         self.assertIn("runtime_s", meta)
         self.assertIn("onp instances: train 1, val 1, test 1", out)
-        self.assertIn(f"cells below minimum: {len(gaps)} of 39", out)
+        self.assertIn(f"cells below minimum: {len(gaps)} of 42", out)
         self.assertIn("celular train: 1 of 2 (missing 1)", out)
         self.assertIn(f"inventory written to {self.out / 'inventory.csv'}", out)
         self.assertIn(f"gaps written to {self.out / 'gaps.csv'}", out)

@@ -89,7 +89,7 @@ class PreannotateTest(unittest.TestCase):
     def test_coco_document(self):
         result = self.run_stage()
         doc = coco_document(result)
-        self.assertEqual(len(doc["categories"]), 13)
+        self.assertEqual(len(doc["categories"]), 14)
         self.assertEqual(doc["categories"][0],
                          {"id": 1, "name": "celular", "supercategory": "objeto_no_peligroso"})
         self.assertEqual([i["file_name"] for i in doc["images"]],

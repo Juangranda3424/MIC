@@ -168,8 +168,8 @@ class MeasureRecallTest(unittest.TestCase):
         result = measure_recall(data, RecallParams(sample_size=1))
         self.assertEqual(result.sam3_objects, ["escoba", "tripode"])
         self.assertEqual(result.counts["by_decision"],
-                         {"ok": 1, "sam3_fallback": 2, "insufficient_sample": 5})
-        self.assertEqual(result.counts["objects"], 8)
+                         {"ok": 1, "sam3_fallback": 2, "insufficient_sample": 6})
+        self.assertEqual(result.counts["objects"], 9)
         self.assertEqual(result.counts["reviewed_frames"], 1)
 
     def test_size_mismatch_between_proposals_and_review_is_an_error(self):

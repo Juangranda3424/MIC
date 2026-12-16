@@ -255,13 +255,13 @@ Over-pruning review (`python -m ml.data_cleaning.s02_redundancy.review`, same sh
 | `application/` | Use cases: `find_redundancy.py` (per-video grouping → index rows, summary), `review.py` (page items, report lines). |
 | `cli.py`, `__main__.py`, `review/` | Argument parsing and exit codes only. |
 
-Shared in `common/`: `onp_objects.py` (the closed list of 13 `objeto_no_peligroso` objects from PROC-01: subtype key, the weapon it resembles, pre-annotation detector `coco` or `yoloe` and its English query), `csv_io.py` (required columns, atomic write), `splits.py` (split list parsing), `review_server.py` (localhost review server: page, items, images confined to the frames dir, judgment POST). `s01_extract` still has its own copies; it can move to these later.
+Shared in `common/`: `onp_objects.py` (the closed list of 14 `objeto_no_peligroso` objects (the 13 of PROC-01 plus `billete`, labelled in Sohas): subtype key, the weapon it resembles, pre-annotation detector `coco` or `yoloe` and its English query), `csv_io.py` (required columns, atomic write), `splits.py` (split list parsing), `review_server.py` (localhost review server: page, items, images confined to the frames dir, judgment POST). `s01_extract` still has its own copies; it can move to these later.
 
 Tests mirror the layers under `tests/s02_redundancy/`.
 
 ### `s05a_preannotate/` (stage 5a, pre-annotation proposals)
 
-Every dataset (UCLM, Mock Attack, own recordings) must have every instance of the 13 non-dangerous objects labelled, held or not (PROC-01). This stage proposes those boxes so the human reviewer corrects instead of drawing from scratch. Its outputs are proposals for human review: no later stage reads them yet (the review exchange and the `s05_import_labels` second source are tasks T3/T4), and `run/` does not run it (T6).
+Every dataset (UCLM, Mock Attack, own recordings) must have every instance of the 14 non-dangerous objects labelled, held or not (PROC-01). This stage proposes those boxes so the human reviewer corrects instead of drawing from scratch. Its outputs are proposals for human review: no later stage reads them yet (the review exchange and the `s05_import_labels` second source are tasks T3/T4), and `run/` does not run it (T6).
 
 Run: `python -m ml.data_cleaning.s05a_preannotate [--index ml/datasets/interim/frames_index.csv] [--frames-dir ml/datasets/interim/frames] [--redundancy ml/datasets/interim/redundancy_index.csv] [--config ml/data_cleaning/s05a_preannotate/config/preannotate_config.json] [--output-dir ml/datasets/preannotations] [--version v1] [--overwrite] [--limit N]`
 
@@ -332,16 +332,16 @@ Run:
 
 `export` outputs in `<output-dir>/<version>/` (one CVAT task per batch):
 - `batch_NNN/images/<frame_id>.jpg`: copies of the frames, flat names.
-- `batch_NNN/annotations/instances_default.json`: plain COCO 1.0 for CVAT's importer: image ids renumbered per batch, `file_name` = `<frame_id>.jpg`, annotations with `bbox`, `area`, `segmentation: []`, `iscrowd: 0` (no `score` / `detector`), categories = the 13 objects of `common/onp_objects.py` in list order (`celular` = 1).
+- `batch_NNN/annotations/instances_default.json`: plain COCO 1.0 for CVAT's importer: image ids renumbered per batch, `file_name` = `<frame_id>.jpg`, annotations with `bbox`, `area`, `segmentation: []`, `iscrowd: 0` (no `score` / `detector`), categories = the 14 objects of `common/onp_objects.py` in list order (`celular` = 1).
 - `labels.json`: CVAT raw label list (`[{"name": "celular", "attributes": []}, ...]`, list order) to paste in the task constructor.
 - `batches.csv`: `batch_id, frame_id, video_id, split, n_proposals`.
 - `meta.json`: version, `created_at`, `source` (proposal folder, its `meta.json` path and version), frames dir, batch size and counts (frames, videos, proposals per object, frames per split, per batch).
 - `HOW_TO_REVIEW.md`: the CVAT steps (below).
 
-Review in CVAT, per batch: create a task, *Labels* → *Raw* → paste `labels.json`; upload every file of `images/`; *Actions* → *Upload annotations* → COCO 1.0 → `instances_default.json`; review every frame (delete false positives, fix boxes and object type, draw every missed instance of the 13 objects, held or not); mark the job completed; *Actions* → *Export task dataset* → COCO 1.0 (annotations only is enough); run `import`.
+Review in CVAT, per batch: create a task, *Labels* → *Raw* → paste `labels.json`; upload every file of `images/`; *Actions* → *Upload annotations* → COCO 1.0 → `instances_default.json`; review every frame (delete false positives, fix boxes and object type, draw every missed instance of the 14 objects, held or not); mark the job completed; *Actions* → *Export task dataset* → COCO 1.0 (annotations only is enough); run `import`.
 
 `import` rule:
-- Each `--cvat-export` is a CVAT COCO 1.0 export `.zip` (every `annotations/instances_*.json` inside is read, nothing is extracted) or a bare `.json`. Images match frames by file-name stem (`<frame_id>`, any folder); categories match the 13 objects by name, whatever their ids.
+- Each `--cvat-export` is a CVAT COCO 1.0 export `.zip` (every `annotations/instances_*.json` inside is read, nothing is extracted) or a bare `.json`. Images match frames by file-name stem (`<frame_id>`, any folder); categories match the 14 objects by name, whatever their ids.
 - A frame is reviewed when its batch is imported. Convention: export a CVAT task only after its job is completed.
 - Exit 2, nothing written: an unknown label name, an image not in `batches.csv`, an export covering frames of more than one batch or missing frames of its batch, the same batch passed twice, a bbox that is not four finite numbers or has a non-positive width or height, a bad image size.
 - Boxes are clipped to the image; a box with no area left after clipping is dropped and counted (`dropped_outside_image`).
@@ -428,13 +428,13 @@ Outputs in `--output-dir`:
 
 | File | Content |
 |---|---|
-| `inventory.csv` | One row per object x split x dataset, in the order of `common/onp_objects.py`, then train / val / test, then the `--labels` order: `object`, `confused_with`, `detector`, `split`, `dataset`, `instances` (reviewed boxes), `frames` (distinct frames with one), `videos` (distinct videos with one). Every one of the 13 objects appears in every split and dataset, zeros included. |
+| `inventory.csv` | One row per object x split x dataset, in the order of `common/onp_objects.py`, then train / val / test, then the `--labels` order: `object`, `confused_with`, `detector`, `split`, `dataset`, `instances` (reviewed boxes), `frames` (distinct frames with one), `videos` (distinct videos with one). Every one of the 14 objects appears in every split and dataset, zeros included. |
 | `gaps.csv` | One row per object x split whose instances summed over the datasets are below the split minimum: `object`, `split`, `instances`, `minimum`, `missing` (= minimum - instances) and `datasets` (`name=count;name=count`). Same order. Empty when nothing is below the minimum. |
 | `meta.json` | `stage`, `created_at`, `minimums`, `inputs` (per dataset: `labels_dir`, labels `version`, frame and box counts) and `totals` (`datasets`, `onp_instances` per split, `onp_instances_by_dataset`, `reviewed_frames` per dataset and split = frames whose `label_state` is not `unlabeled` / `missing_in_labels`, `minimums`, `cells_below_minimum`), `runtime_s`. |
 
 The minimum is a floor per split that flags an object absent or nearly absent in that split, not a training-sufficiency target (Ultralytics' >= 1500 images / >= 10000 instances per class applies to `objeto_no_peligroso` as a whole, measured by `s07_quality`). Defaults: train 30, val 10, test 10 reviewed instances per object. The recording plan gives every object three takes per split, about 30 reviewed instances per object and split from the own recordings alone, so train 30 means "at least one full object block exists" and val / test 10 keep a per-object evaluation possible.
 
-The stdout summary lists the datasets, the ONP instances per split, the number of cells below the minimum out of 39 (13 objects x 3 splits) and one line per gap (`llaves train: 2 of 30 (missing 28)`).
+The stdout summary lists the datasets, the ONP instances per split, the number of cells below the minimum out of 42 (14 objects x 3 splits) and one line per gap (`llaves train: 2 of 30 (missing 28)`).
 
 Exit codes: 0 inventory written (gaps are information for the recordings, not a failure); 2 unreadable or invalid inputs (missing file or column, unknown object key, split or box source, duplicated dataset name, negative minimum, malformed `--labels`). Nothing is written on exit 2.
 
