@@ -59,7 +59,7 @@ class PreannotateResult:
     native: NativeOnp | None = None
     """The native ONP boxes the run proposed (None: not requested)."""
     dropped_native_duplicate: int = 0
-    """Detector proposals dropped as repeats of a native box (same object, IoU >= 0.5)."""
+    """Detector proposals dropped as repeats of a native box (any object, IoU >= 0.5)."""
 
 
 def preannotate(index_rows: list[dict], frames_dir: Path, detectors: list[Detector],
@@ -80,8 +80,8 @@ def preannotate(index_rows: list[dict], frames_dir: Path, detectors: list[Detect
         on_frame: Optional ``(number, total, frame_id)`` progress hook.
         native: Native ONP boxes of the dataset labels (``native_onp_boxes``); each
             becomes a proposal with detector ``native`` after the detector ones,
-            never filtered by confidence; a detector proposal of the same object
-            over a native box (IoU >= 0.5) is dropped as a duplicate. None: not requested.
+            never filtered by confidence; a detector proposal over any native
+            box (IoU >= 0.5) is dropped as a duplicate. None: not requested.
 
     Raises:
         ValueError: A kept frame is missing from the redundancy rows, ``limit``
@@ -249,7 +249,7 @@ def summary_lines(result: PreannotateResult, config: PreannotateConfig) -> list[
     lines.append(f"dropped: {result.dropped_low_confidence} below confidence "
                  f"{config.confidence}, {result.dropped_small} under 1 px² after clipping")
     if result.native is not None:
-        lines.append(f"dropped as native duplicates (same object, IoU >= {NATIVE_DUPLICATE_IOU}): "
+        lines.append(f"dropped as native duplicates (IoU >= {NATIVE_DUPLICATE_IOU} with a native box): "
                      f"{result.dropped_native_duplicate}")
     lines.append(f"not selected (redundancy): {result.not_selected}")
     lines.append(f"unreadable frames: {counts['unreadable']}")
