@@ -27,7 +27,8 @@ from ...common.categories import OBJETO_NO_PELIGROSO
 from ...common.onp_objects import ONP_OBJECTS
 from ...s05_import_labels.application.native_onp import NativeOnp
 from ..domain.config import PreannotateConfig
-from ..domain.proposals import NATIVE, native_proposal, to_proposal
+from ..domain.proposals import (NATIVE, NATIVE_DUPLICATE_IOU, drop_native_duplicates,
+                                native_proposal, to_proposal)
 from ..ports import Detector
 
 INDEX_COLUMNS = ["frame_id", "video_id", "split", "rel_path", "width", "height", "status"]
@@ -57,6 +58,8 @@ class PreannotateResult:
     detector_info: list[dict] = field(default_factory=list)
     native: NativeOnp | None = None
     """The native ONP boxes the run proposed (None: not requested)."""
+    dropped_native_duplicate: int = 0
+    """Detector proposals dropped as repeats of a native box (same object, IoU >= 0.5)."""
 
 
 def preannotate(index_rows: list[dict], frames_dir: Path, detectors: list[Detector],
@@ -77,7 +80,8 @@ def preannotate(index_rows: list[dict], frames_dir: Path, detectors: list[Detect
         on_frame: Optional ``(number, total, frame_id)`` progress hook.
         native: Native ONP boxes of the dataset labels (``native_onp_boxes``); each
             becomes a proposal with detector ``native`` after the detector ones,
-            never filtered by confidence. None: not requested.
+            never filtered by confidence; a detector proposal of the same object
+            over a native box (IoU >= 0.5) is dropped as a duplicate. None: not requested.
 
     Raises:
         ValueError: A kept frame is missing from the redundancy rows, ``limit``
@@ -109,8 +113,10 @@ def preannotate(index_rows: list[dict], frames_dir: Path, detectors: list[Detect
                     else:
                         result.dropped_small += 1
             if native is not None:
-                proposals.extend(native_proposal(box) for box in native.boxes.get(
-                    row["frame_id"], ()))
+                own = [native_proposal(box) for box in native.boxes.get(row["frame_id"], ())]
+                proposals, duplicates = drop_native_duplicates(proposals, own)
+                result.dropped_native_duplicate += duplicates
+                proposals.extend(own)
         except OSError as exc:
             proposals, status = [], UNREADABLE
             result.failures.append(f"{row['frame_id']} ({row['rel_path']}): {exc}")
@@ -242,6 +248,9 @@ def summary_lines(result: PreannotateResult, config: PreannotateConfig) -> list[
         lines.append(f"split {split}: {frames} frames, {by_split[split]} proposals")
     lines.append(f"dropped: {result.dropped_low_confidence} below confidence "
                  f"{config.confidence}, {result.dropped_small} under 1 px² after clipping")
+    if result.native is not None:
+        lines.append(f"dropped as native duplicates (same object, IoU >= {NATIVE_DUPLICATE_IOU}): "
+                     f"{result.dropped_native_duplicate}")
     lines.append(f"not selected (redundancy): {result.not_selected}")
     lines.append(f"unreadable frames: {counts['unreadable']}")
     return lines
@@ -268,7 +277,7 @@ def _counts(result: PreannotateResult) -> dict:
     """Return the frame / proposal counters shared by the summary and ``meta.json``."""
     by_object = Counter(row["object"] for row in result.proposals)
     by_detector = Counter(row["detector"] for row in result.proposals)
-    return {
+    counts = {
         "frames": len(result.frames),
         "unreadable": sum(1 for row in result.frames if row["status"] == UNREADABLE),
         "proposals": len(result.proposals),
@@ -282,6 +291,9 @@ def _counts(result: PreannotateResult) -> dict:
         "dropped_small": result.dropped_small,
         "not_selected": result.not_selected,
     }
+    if result.native is not None:
+        counts["dropped_native_duplicate"] = result.dropped_native_duplicate
+    return counts
 
 
 def _fmt(counts: dict) -> str:

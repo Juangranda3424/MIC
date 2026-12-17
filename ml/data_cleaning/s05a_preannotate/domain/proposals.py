@@ -119,3 +119,36 @@ def _object_for_query(detector: str, query: str,
 def _clip(value: float, limit: int) -> float:
     """Clamp ``value`` to ``0..limit``."""
     return min(max(value, 0.0), float(limit))
+
+
+NATIVE_DUPLICATE_IOU = 0.5
+"""A detector proposal of the same object as a native box with at least this IoU is a duplicate."""
+
+
+def proposal_iou(a: Proposal, b: Proposal) -> float:
+    """Intersection over union of two proposals' pixel boxes; 0 when they only touch."""
+    inter_w = min(a.x + a.width, b.x + b.width) - max(a.x, b.x)
+    inter_h = min(a.y + a.height, b.y + b.height) - max(a.y, b.y)
+    if inter_w <= 0 or inter_h <= 0:
+        return 0.0
+    inter = inter_w * inter_h
+    union = a.width * a.height + b.width * b.height - inter
+    return inter / union if union > 0 else 0.0
+
+
+def drop_native_duplicates(detected: list[Proposal],
+                           native: list[Proposal]) -> tuple[list[Proposal], int]:
+    """Drop the detector proposals that repeat a native box of one frame.
+
+    A detector proposal is a duplicate when a native proposal has the same
+    object and an IoU of at least ``NATIVE_DUPLICATE_IOU``: the hand-labelled
+    box is kept, so the reviewer does not see the object twice. Other objects
+    in the same place and small overlaps are kept for review.
+
+    Returns:
+        ``(kept detector proposals in their order, number dropped)``.
+    """
+    kept = [p for p in detected
+            if not any(n.object_key == p.object_key
+                       and proposal_iou(p, n) >= NATIVE_DUPLICATE_IOU for n in native)]
+    return kept, len(detected) - len(kept)

@@ -121,6 +121,49 @@ class PreannotateNativeTest(unittest.TestCase):
         self.assertFalse(any("native" in line for line in summary_lines(base, CONFIG)))
 
 
+class NativeDuplicateTest(unittest.TestCase):
+    """A detector box of the same object over a native box (IoU >= 0.5) is dropped."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.frames = Path(tmp.name) / "frames"
+        self.rows = [index_row("A", 0)]
+        touch_frames(self.frames, self.rows)
+        self.native = NativeOnp(boxes={A0: [NativeOnpBox("celular", "smartphone", 10, 10, 40, 40)]})
+
+    def run_stage(self, *detections, native="default"):
+        coco = FakeDetector("coco", {"A_f00000.jpg": list(detections)})
+        return preannotate(self.rows, self.frames, [coco], CONFIG,
+                           native=self.native if native == "default" else native)
+
+    def test_same_object_over_a_native_box_is_dropped(self):
+        result = self.run_stage(Detection("cell phone", 0.9, 12, 12, 52, 52))
+        self.assertEqual([(p["object"], p["detector"]) for p in result.proposals],
+                         [("celular", "native")])
+        self.assertEqual(result.frames[0]["proposal_count"], "1")
+        self.assertEqual(result.dropped_native_duplicate, 1)
+        meta = build_meta(result, CONFIG, "v1", "2026-12-17T00:00:00Z", {})
+        self.assertEqual(meta["counts"]["dropped_native_duplicate"], 1)
+        self.assertEqual(meta["counts"]["proposals_by_detector"], {"coco": 0, "native": 1})
+        self.assertIn("dropped as native duplicates (same object, IoU >= 0.5): 1",
+                      summary_lines(result, CONFIG))
+
+    def test_other_object_or_small_overlap_is_kept(self):
+        result = self.run_stage(Detection("bottle", 0.9, 10, 10, 50, 50),
+                                Detection("cell phone", 0.8, 30, 30, 70, 70))
+        self.assertEqual([(p["object"], p["detector"]) for p in result.proposals],
+                         [("botella", "coco"), ("celular", "coco"), ("celular", "native")])
+        self.assertEqual(result.dropped_native_duplicate, 0)
+
+    def test_without_native_no_duplicate_count_is_reported(self):
+        result = self.run_stage(Detection("cell phone", 0.9, 12, 12, 52, 52), native=None)
+        self.assertEqual([p["detector"] for p in result.proposals], ["coco"])
+        meta = build_meta(result, CONFIG, "v1", "2026-12-17T00:00:00Z", {})
+        self.assertNotIn("dropped_native_duplicate", meta["counts"])
+        self.assertFalse(any("duplicate" in line for line in summary_lines(result, CONFIG)))
+
+
 class NativeCliTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
