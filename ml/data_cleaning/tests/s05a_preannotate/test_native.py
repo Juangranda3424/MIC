@@ -122,7 +122,7 @@ class PreannotateNativeTest(unittest.TestCase):
 
 
 class NativeDuplicateTest(unittest.TestCase):
-    """A detector box of the same object over a native box (IoU >= 0.5) is dropped."""
+    """A detector box over any native box (IoU >= 0.5) is dropped."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -146,14 +146,20 @@ class NativeDuplicateTest(unittest.TestCase):
         meta = build_meta(result, CONFIG, "v1", "2026-12-17T00:00:00Z", {})
         self.assertEqual(meta["counts"]["dropped_native_duplicate"], 1)
         self.assertEqual(meta["counts"]["proposals_by_detector"], {"coco": 0, "native": 1})
-        self.assertIn("dropped as native duplicates (same object, IoU >= 0.5): 1",
+        self.assertIn("dropped as native duplicates (IoU >= 0.5 with a native box): 1",
                       summary_lines(result, CONFIG))
 
-    def test_other_object_or_small_overlap_is_kept(self):
-        result = self.run_stage(Detection("bottle", 0.9, 10, 10, 50, 50),
-                                Detection("cell phone", 0.8, 30, 30, 70, 70))
+    def test_other_object_over_a_native_box_is_dropped(self):
+        result = self.run_stage(Detection("bottle", 0.9, 10, 10, 50, 50))
         self.assertEqual([(p["object"], p["detector"]) for p in result.proposals],
-                         [("botella", "coco"), ("celular", "coco"), ("celular", "native")])
+                         [("celular", "native")])
+        self.assertEqual(result.dropped_native_duplicate, 1)
+
+    def test_small_overlap_or_far_box_is_kept(self):
+        result = self.run_stage(Detection("cell phone", 0.8, 30, 30, 70, 70),
+                                Detection("bottle", 0.9, 200, 200, 240, 260))
+        self.assertEqual([(p["object"], p["detector"]) for p in result.proposals],
+                         [("celular", "coco"), ("botella", "coco"), ("celular", "native")])
         self.assertEqual(result.dropped_native_duplicate, 0)
 
     def test_without_native_no_duplicate_count_is_reported(self):
