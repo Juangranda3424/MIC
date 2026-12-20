@@ -1,15 +1,15 @@
 # Own recordings plan
 
-Recording plan for the team's own videos (profile `profiles/own_recordings.json`). It fills what the public datasets lack: knives (UCLM has none), night scenes, people other than UCLM's `V1`, and the short non-dangerous objects (ONP, `common/onp_objects.py`) recorded with the same gesture as a weapon.
+Recording plan for the team's own videos (profile `profiles/own_recordings.json`). It fills what the public datasets lack: knives (UCLM has none), people other than UCLM's `V1`, and the short non-dangerous objects (ONP, `common/onp_objects.py`) recorded with the same gesture as a weapon.
 
-A detailed field guide in Spanish, with every take described step by step, is in `GUIA_DE_GRABACION.md`. `shot_list.csv` lists the 152 takes with the exact file names that `s00_register` expects. Print it or carry it on a phone and fill `recorded`, `object_used` and `notes` during the session.
+A detailed field guide in Spanish, with every take described step by step, is in `GUIA_DE_GRABACION.md`. `shot_list.csv` lists the 112 takes with the exact file names that `s00_register` expects. Print it or carry it on a phone and fill `recorded`, `object_used` and `notes` during the session.
 
 ## Resources
 
 - 2 people, each recording their own part alone: `V01` with phone `C01`, `V02` with phone `C02`.
 - 1 replica handgun and 1 knife, shared: while one person records the `AF` takes, the other records `CU`, `ONP` and `SO`, then the replica changes hands.
 - 9 short ONP objects: celular, billetera, llaves, botella, control_remoto, linterna, tarjeta, secador, taladro. The long confusers of the list (paraguas, escoba, baston, tripode) are not recorded: the thesis scope is handguns and knives.
-- 4 locations on the university campus, each recorded by one person, by day and by night:
+- 4 locations on the university campus, each recorded by one person, by day only:
 
 | Location | Example | Person | Split |
 |---|---|---|---|
@@ -18,7 +18,7 @@ A detailed field guide in Spanish, with every take described step by step, is in
 | `P003` | Campus green area or walkway | `V02` | val |
 | `P004` | Parking lot | `V02` | test |
 
-The split is by location, and here also by person: no person appears in two splits. Limitations to record: only two people, and person, phone and split are tied (`V01` = `C01` = train). `V01` records more takes (both hands for `AF` and `CU`) because the own knives go mostly to train. Never record a long weapon replica: long firearms are out of scope and excluded from the public datasets (profile `excluded_labels`), and no name code or label would exclude them from the own recordings.
+The split is by location, and here also by person: no person appears in two splits. Limitations to record: only two people, and person, phone and split are tied (`V01` = `C01` = train). Never record a long weapon replica: long firearms are out of scope and excluded from the public datasets (profile `excluded_labels`), and no name code or label would exclude them from the own recordings.
 
 ## Camera
 
@@ -26,30 +26,40 @@ The model is deployed on fixed surveillance cameras, so the phone must look like
 
 - 2.5-3 m high (a 2.6 m light stand with a phone clip, a balcony, a stair or a first-floor window; a common tripod reaches only about 1.6 m).
 - Tilted 30-35 degrees down, never straight down nor horizontal.
-- Fixed for the whole location: same position and framing in every take. Mark the spot with tape to repeat the framing at night.
-- Landscape 16:9, main lens at 1x (no wide angle, no zoom), 1080p at 30 fps, H.264 ("most compatible"), no HDR, filters or beauty mode. Lock focus and exposure by day; leave exposure automatic at night.
+- Fixed for the whole location: same position and framing in every take. Mark the spot with tape to repeat the framing if a take has to be redone.
+- Landscape 16:9, main lens at 1x (no wide angle, no zoom), 1080p at 30 fps, H.264 ("most compatible"), no HDR, filters or beauty mode. Lock focus and exposure.
 - At least 640x480 and 15 fps (profile acceptance).
-- At night use only the existing light (street lamps, building lights): no flash or flashlight aimed at the scene. Phones have no infrared night vision: record it as a limitation.
+- Daylight only: night scenes are out of the recording plan. Record it as a limitation.
 
-## Block per location and lighting
+## Block per location
 
 | Class | Scenes | Takes `V01` | Takes `V02` |
 |---|---|---|---|
-| `AF` | handgun_draw, handgun_walk, handgun_aim | 6 (each scene with both hands) | 3 |
-| `CU` | knife_draw, knife_walk, knife_aim | 6 (each scene with both hands) | 3 |
-| `ONP` | short_confuser, one take per object, same gesture as handgun_draw | 9 | 9 |
+| `AF` | handgun_draw, handgun_walk, handgun_aim | 6 (each scene with both hands) | 6 (each scene with both hands) |
+| `CU` | knife_draw, knife_walk, knife_aim | 6 (each scene with both hands) | 12 (each scene with both hands, twice, in another direction) |
+| `ONP` | short_confuser, same gesture as handgun_draw | 15 (one per object, plus a second one for llaves, botella, control_remoto, linterna, secador and taladro) | 9 (one per object) |
 | `SO` | empty_hands: walk and "aim" with the empty hand | 1 | 1 |
-| Total | | 22 | 16 |
+| Total | | 28 | 28 |
 
 `aim` points at a spot outside the frame: each person records alone, so there is no second person to threaten. The ONP takes use the same gesture as the weapon on purpose: the model must learn the object, not the movement.
 
 In every take the person walks from far (10-12 m) through medium (6-8 m) to near (3-4 m), so `distance` is `far_to_near`. The direction (front, side, back turning) rotates in `shot_list.csv`. Change clothes between locations.
 
-Totals: 2 locations x 2 lightings x 22 takes (`V01`) + 2 x 2 x 16 (`V02`) = 152 takes (`AF` 36, `CU` 36, `ONP` 72, `SO` 8; train 88, val 32, test 32), about 38 min of video at about 15 s per take. Few `SO` takes on purpose: the background share is already above the 0-10 % target.
+Totals: 4 locations x 28 takes = 112 takes (`AF` 24, `CU` 36, `ONP` 48, `SO` 4; train 56, val 28, test 28), about 28 min of video at about 15 s per take. Few `SO` takes on purpose: the background share is already above the 0-10 % target.
+
+### Why 112 takes
+
+Frames are extracted at 2 fps and the object is visible for at least 5 s, so a take guarantees about 10 labelled instances.
+
+- Knives are the bottleneck in val and test: Mock Attack keeps 12 boxes (2 segments) in val and 24 (3 segments) in test after the long-firearm exclusion, UCLM has none and Sohas is train only. 12 own takes per split add about 120 instances each.
+- Handguns: the public data already gives 275 boxes in val and 571 in test (UCLM + Mock Attack, before redundancy), so 6 own takes per split are enough to add the new locations.
+- ONP: the inventory minimum per object is 30 instances in train and 10 in val and test (`s06_onp_inventory`). One take per object covers val and test only if the object is really visible for 5 s. In train, Sohas covers celular, billetera and tarjeta; the other six need 4 takes (about 40 instances).
+
+The 100-instance order of magnitude for weapons in val and test is a team criterion, not a published threshold. Takes of the same person and place are correlated: more takes do not replace more people or places.
 
 ## File names
 
-`<class>_C<cam>_P<location>_V<person>_T<take>.mp4`, e.g. `AF_C01_P001_V01_T001.mp4`. The take number is never reused. Lighting goes to the `lighting` column of `shot_list.csv` (day or night), not to the name.
+`<class>_C<cam>_P<location>_V<person>_T<take>.mp4`, e.g. `AF_C01_P001_V01_T001.mp4`. The take number is never reused. Lighting goes to the `lighting` column of `shot_list.csv` (always `day` in this plan), not to the name.
 
 ## During the session
 
