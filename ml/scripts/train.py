@@ -10,6 +10,9 @@ After training, the best weights are evaluated on the test split. The ``no_onp``
 variant is evaluated on classes 0 and 1 only, and so is ``main`` in a second pass,
 so both models are compared on the same classes and images.
 
+Augmentation (training images only): Ultralytics defaults (HSV, translation, scale,
+horizontal flip, mosaic) plus rotation, blur and contrast.
+
 Run from the repository root:
     ml/.venv/bin/python -m ml.scripts.train --variant main
     ml/.venv/bin/python -m ml.scripts.train --variant no_onp
@@ -25,6 +28,10 @@ DEFAULT_MODEL = "yolo26s.pt"
 PROJECT_DIR = Path("ml/experiments")
 WEAPON_CLASSES = [0, 1]
 VARIANTS = ("main", "no_onp")
+ROTATION_DEGREES = 10.0
+BLUR_PROBABILITY = 0.1
+CONTRAST_LIMIT = 0.2
+CONTRAST_PROBABILITY = 0.3
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -50,6 +57,20 @@ def run_name(args: argparse.Namespace) -> str:
     return args.name or f"{Path(args.model).stem}_{args.variant}"
 
 
+def photometric_augmentations() -> list:
+    """Blur and contrast; brightness is already covered by the Ultralytics ``hsv_v`` default.
+
+    These replace the Ultralytics Albumentations defaults (blur, grayscale, CLAHE at p=0.01).
+    """
+    import albumentations as A
+
+    return [
+        A.Blur(blur_limit=(3, 5), p=BLUR_PROBABILITY),
+        A.RandomBrightnessContrast(brightness_limit=0, contrast_limit=CONTRAST_LIMIT,
+                                   p=CONTRAST_PROBABILITY),
+    ]
+
+
 def train_kwargs(args: argparse.Namespace) -> dict:
     """Keyword arguments for ``YOLO.train``."""
     batch = int(args.batch) if float(args.batch).is_integer() else args.batch
@@ -59,6 +80,7 @@ def train_kwargs(args: argparse.Namespace) -> dict:
         "device": args.device, "seed": args.seed, "deterministic": True,
         "project": str(PROJECT_DIR.resolve()), "name": run_name(args),
         "exist_ok": False, "save": True, "plots": True,
+        "degrees": ROTATION_DEGREES,
     }
     if args.variant == "no_onp":
         kwargs["classes"] = WEAPON_CLASSES
@@ -81,10 +103,16 @@ def main(argv: list[str] | None = None) -> int:
     if not args.data.is_file():
         print(f"data.yaml not found: {args.data} (run s08b_merge and s10_export first)")
         return 2
+    # Ultralytics silently skips these transforms when the package is missing.
+    try:
+        augmentations = photometric_augmentations()
+    except ImportError as error:
+        print(f"albumentations is required for blur and contrast (see ml/README.md): {error}")
+        return 2
     from ultralytics import YOLO
 
     model = YOLO(args.model)
-    model.train(**train_kwargs(args))
+    model.train(**train_kwargs(args), augmentations=augmentations)
     best = YOLO(str(Path(model.trainer.save_dir) / "weights" / "best.pt"))
     for label, kwargs in test_passes(args):
         metrics = best.val(**kwargs)
