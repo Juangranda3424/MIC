@@ -1,6 +1,6 @@
 {
   "name": "mock_attack",
-  "description": "US Real-time gun detection in CCTV, Mock Attack subset: flat folder of images with VOC xml to the exported YOLO dataset mock_attack_v1. Own data_root (ml/datasets/mock_attack) so its interim, labels, reports and runs never overwrite UCLM outputs. Put the images in the git-ignored raw_input folder or pass --raw-input DIR. Run from the repository root: the split and redundancy config paths in extra_args are relative to it.",
+  "description": "US Real-time gun detection in CCTV, Mock Attack subset: flat folder of images with VOC xml to the materialized dataset mock_attack_v1. Run with --to s08_materialize: its non-dangerous objects are missing from val, so it is not exported alone; merge it with s08b_merge and export the merged tree. Own data_root (ml/datasets/mock_attack) so its interim, labels, reports and runs never overwrite UCLM outputs. Put the images in the git-ignored raw_input folder or pass --raw-input DIR. Run from the repository root: the split and redundancy config paths in extra_args are relative to it.",
   "profile": "mock_attack",
   "raw_input": "ml/datasets/mock_attack/raw/Images",
   "data_root": "ml/datasets/mock_attack",
@@ -24,6 +24,5 @@
       "--config",
       "ml/data_cleaning/s08_materialize/config/materialize_config_train_only.json"
     ]
-  },
-  "onp_review": "ml/datasets/mock_attack/review/onp/v1"
+  }
 }
