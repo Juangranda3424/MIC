@@ -8,6 +8,9 @@
   "dataset_name": "uclm_v1",
   "card_config": "uclm",
   "extra_args": {
-    "s07_quality": ["--image-metrics"]
-  }
+    "s07_quality": [
+      "--image-metrics"
+    ]
+  },
+  "onp_review": "ml/datasets/review/onp/v1"
 }

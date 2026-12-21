@@ -8,7 +8,22 @@
   "dataset_name": "mock_attack_v1",
   "card_config": "mock_attack",
   "extra_args": {
-    "s00_split": ["--config", "ml/data_cleaning/s00_split/config/split_groups_mock_attack.json"],
-    "s02_redundancy": ["--config", "ml/data_cleaning/s02_redundancy/config/redundancy_config_mock_attack.json"]
-  }
+    "s00_split": [
+      "--config",
+      "ml/data_cleaning/s00_split/config/split_groups_mock_attack.json"
+    ],
+    "s02_redundancy": [
+      "--config",
+      "ml/data_cleaning/s02_redundancy/config/redundancy_config_mock_attack.json"
+    ],
+    "s07_quality": [
+      "--config",
+      "ml/data_cleaning/s07_quality/config/quality_gates_train_only.json"
+    ],
+    "s08_materialize": [
+      "--config",
+      "ml/data_cleaning/s08_materialize/config/materialize_config_train_only.json"
+    ]
+  },
+  "onp_review": "ml/datasets/mock_attack/review/onp/v1"
 }

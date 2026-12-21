@@ -24,5 +24,6 @@
       "--config",
       "ml/data_cleaning/s08_materialize/config/materialize_config_train_only.json"
     ]
-  }
+  },
+  "onp_review": "ml/datasets/sohas/review/onp/v1"
 }
