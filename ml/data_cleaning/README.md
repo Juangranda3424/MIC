@@ -78,7 +78,7 @@ ml/data_cleaning/
 ├── s08b_merge/          stage 8b: merge several s08 datasets (hardlinks) with combined leakage checks
 ├── s10_export/          stage 10: validated export with data.yaml, dataset card, checksums
 ├── profiles/            per-dataset JSON profiles (see profiles/README.md)
-├── recording_plan/      own recordings plan: scenes, cameras, locations and the 180-take shot list
+├── recording_plan/      own recordings plan: scenes, cameras, locations and the 112-take shot list
 ├── common/              code shared by stages (categories, non-dangerous objects, profile loader, CSV, splits, review server)
 ├── pipelines/          per-dataset pipeline files for the orchestrator
 ├── run/                orchestrator: run stages X..Y with one command (`python -m ml.data_cleaning.run`)

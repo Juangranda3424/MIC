@@ -49,6 +49,27 @@ Para iniciar una nueva afinación desde un peso existente, se usa `--model` sin
 python ml/scripts/train.py --model ruta/al/modelo.pt --name weapons_finetune_v1
 ```
 
+### Aumentación de datos
+
+`ml/scripts/train.py` aplica, solo a las imágenes de entrenamiento, la configuración
+predeterminada de Ultralytics (tono, saturación, brillo, traslación, escala, volteo
+horizontal y mosaico) y agrega:
+
+| Transformación | Valor |
+|---|---|
+| Rotación | hasta ±10° |
+| Desenfoque | núcleo de 3 a 5 píxeles, probabilidad 0,1 |
+| Contraste | hasta ±20 %, probabilidad 0,3 |
+
+El desenfoque y el contraste necesitan Albumentations. Sin ese paquete, el script se
+detiene antes de entrenar. Se instala sin dependencias para que no agregue
+`opencv-python-headless` sobre `opencv-python`:
+
+```bash
+python -m pip install --no-deps albumentations==2.0.8 albucore==0.0.24
+python -m pip install pydantic scipy simsimd==6.5.16 stringzilla==5.3.2
+```
+
 ## 5. Evaluar sobre test
 
 ```bash
