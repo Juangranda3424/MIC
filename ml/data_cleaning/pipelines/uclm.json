@@ -11,6 +11,5 @@
     "s07_quality": [
       "--image-metrics"
     ]
-  },
-  "onp_review": "ml/datasets/review/onp/v1"
+  }
 }

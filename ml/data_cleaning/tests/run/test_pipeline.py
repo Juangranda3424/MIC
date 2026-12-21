@@ -99,7 +99,7 @@ class ConfigValidationTest(unittest.TestCase):
                 PipelineConfig.from_dict(valid_dict(onp_review=value))
 
     def test_shipped_pipelines_have_no_onp_review(self):
-        for name in ("uclm", "mock_attack"):
+        for name in ("uclm", "mock_attack", "sohas"):
             with self.subTest(name=name):
                 self.assertIsNone(load_pipeline(name).onp_review)
         self.assertIsNone(load_pipeline("own_recordings", raw_input="/videos").onp_review)
