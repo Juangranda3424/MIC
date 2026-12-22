@@ -20,6 +20,7 @@ from services.alert_service import AlertEvent
 from ml.inference.weapon_pose import Risk
 
 JPEG_PARAMS = [cv2.IMWRITE_JPEG_QUALITY, 60]
+STREAM_SIZE = (640, 360)  # tamaño del JPEG que ve el cliente y se guarda en la alerta
 
 
 class LatestFrameReaderWithAI:
@@ -62,13 +63,12 @@ class LatestFrameReaderWithAI:
             pass  # el loop ya se cerró
 
     def _grab_loop(self):
-        """Solo lee y redimensiona. Nunca espera a la IA, así no se acumula buffer."""
+        """Solo lee. Nunca espera a la IA, así no se acumula buffer."""
         while self.running:
             ok, frame = self.cap.read()
             if not ok:
                 self.running = False
                 break
-            frame = cv2.resize(frame, (640, 360))
             with self._raw_lock:
                 self._raw = frame  # sobrescribe: el frame viejo se descarta
             self._raw_ready.set()
@@ -76,7 +76,8 @@ class LatestFrameReaderWithAI:
         self._wake_async()
 
     def _infer_loop(self):
-        while self.running:
+        # Al cortarse el stream todavía puede quedar un frame sin analizar
+        while self.running or self._raw is not None:
             if not self._raw_ready.wait(timeout=0.5):
                 continue
             with self._raw_lock:
@@ -85,9 +86,11 @@ class LatestFrameReaderWithAI:
             if frame is None:
                 continue
 
+            # Se detecta sobre la imagen original: reducirla antes borra las armas pequeñas
             annotated, assessments = self.detector.analyze(frame)
 
-            ok, buf = cv2.imencode(".jpg", annotated, JPEG_PARAMS)
+            small = cv2.resize(annotated, STREAM_SIZE, interpolation=cv2.INTER_AREA)
+            ok, buf = cv2.imencode(".jpg", small, JPEG_PARAMS)
             jpeg = buf.tobytes() if ok else None
             self._check_alert(assessments, jpeg)
             if jpeg is not None:

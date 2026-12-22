@@ -4,11 +4,9 @@ Run from GuardianCCTV/guardiancctv-backend:
     venv/bin/python -m unittest tests.test_alerts -v
 """
 
-import tempfile
 import time
 import unittest
 from datetime import datetime, timezone
-from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -171,39 +169,83 @@ class FakeDetector:
     def __init__(self, risk=Risk.HIGH):
         self.risk = risk
         self.weapons_model = SimpleNamespace(names={0: "arma_de_fuego"})
+        self.shapes = []  # shape of every analyzed frame
 
     def analyze(self, frame):
+        self.shapes.append(frame.shape)
+        time.sleep(0.05)  # the camera delivers its next frame meanwhile
         weapon = WeaponDetection(10, 10, 50, 50, 0.6, 0)
         return frame, [Assessment(weapon, held=True, confidence=0.78, risk=self.risk)]
 
 
-def write_video(path: Path, frames: int) -> None:
-    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 25, (64, 48))
-    for _ in range(frames):
-        writer.write(np.zeros((48, 64, 3), dtype=np.uint8))
-    writer.release()
+class FakeCapture:
+    """Camera that delivers each frame while the previous one is being analyzed, then ends.
+
+    So no frame is skipped, and the stream is cut while the last frame still waits
+    for the AI thread.
+    """
+
+    def __init__(self, detector, frames: int, size=(1080, 1920)):
+        self.detector = detector
+        self.frames = frames
+        self.size = size
+        self.delivered = 0
+
+    def set(self, *args):
+        return True
+
+    def isOpened(self):
+        return True
+
+    def read(self):
+        if self.delivered == self.frames:
+            return False, None
+        deadline = time.monotonic() + 5
+        while len(self.detector.shapes) < self.delivered and time.monotonic() < deadline:
+            time.sleep(0.001)
+        self.delivered += 1
+        return True, np.zeros((*self.size, 3), dtype=np.uint8)
+
+    def release(self):
+        pass
 
 
-class StreamCameraAlertsTest(unittest.IsolatedAsyncioTestCase):
-    async def test_alert_raised_on_the_last_frames_is_not_lost(self):
+class StreamCameraTest(unittest.IsolatedAsyncioTestCase):
+    async def stream(self, frames: int):
+        """Runs a whole stream; returns (detector, websocket, raise_alert mock, db, camera)."""
+        detector = FakeDetector()
         trigger = AlertTrigger(min_consecutive=3, cooldown_seconds=60)
         websocket = mock.AsyncMock()
         db = object()
-        with tempfile.TemporaryDirectory() as tmp:
-            video = Path(tmp) / "cam.mp4"
-            write_video(video, 3)
-            camera = SimpleNamespace(id=7, camera_name="Entrada", location="Piso 1", stream_url=str(video))
-            with mock.patch.object(websocket_service.camera_repository, "get_camera_by_id",
-                                   mock.AsyncMock(return_value=camera), create=True), \
-                 mock.patch.object(websocket_service.detection_service, "create_detector",
-                                   return_value=FakeDetector()), \
-                 mock.patch.object(websocket_service.alert_trigger, "get_trigger", return_value=trigger), \
-                 mock.patch.object(websocket_service.alert_service, "raise_alert",
-                                   mock.AsyncMock()) as raise_alert_mock:
-                await websocket_service.stream_camera(websocket, 7, db)
+        camera = SimpleNamespace(id=7, camera_name="Entrada", location="Piso 1", stream_url="rtsp://cam")
+        with mock.patch.object(websocket_service.camera_repository, "get_camera_by_id",
+                               mock.AsyncMock(return_value=camera), create=True), \
+             mock.patch.object(websocket_service.detection_service, "create_detector",
+                               return_value=detector), \
+             mock.patch.object(websocket_service.cv2, "VideoCapture",
+                               return_value=FakeCapture(detector, frames)), \
+             mock.patch.object(websocket_service.alert_trigger, "get_trigger", return_value=trigger), \
+             mock.patch.object(websocket_service.alert_service, "raise_alert",
+                               mock.AsyncMock()) as raise_alert_mock:
+            await websocket_service.stream_camera(websocket, 7, db)
+        return detector, websocket, raise_alert_mock, db, camera
+
+    async def test_alert_raised_on_the_last_frames_is_not_lost(self):
+        _, _, raise_alert_mock, db, camera = await self.stream(frames=3)
 
         raise_alert_mock.assert_awaited_once()
         self.assertEqual(raise_alert_mock.await_args.args[:2], (db, camera))
+
+    async def test_detector_gets_the_original_frame_and_the_client_a_small_one(self):
+        detector, websocket, raise_alert_mock, _, _ = await self.stream(frames=6)
+
+        self.assertEqual(set(detector.shapes), {(1080, 1920, 3)})
+        sent = [call.args[0] for call in websocket.send_bytes.await_args_list]
+        self.assertTrue(sent)
+        saved = list(raise_alert_mock.await_args.args[2].frames)
+        for jpeg in sent + saved:
+            image = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+            self.assertEqual(image.shape, (360, 640, 3))
 
 
 class AlertsSocketTest(unittest.IsolatedAsyncioTestCase):
