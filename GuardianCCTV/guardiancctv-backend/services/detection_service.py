@@ -21,7 +21,7 @@ if str(REPO_ROOT) not in sys.path:
 from ml.inference.drawing import draw_assessment, draw_people  # noqa: E402
 from ml.inference.weapon_pose import Assessment, assess, extract_people, extract_weapons  # noqa: E402
 
-DEFAULT_WEAPON_MODEL = REPO_ROOT / "ml/experiments/exp_yolo26n_v2-3/weights/best.pt"
+DEFAULT_WEAPON_MODEL = REPO_ROOT / "ml/experiments/yolo26s_main_1280/weights/best.pt"
 DEFAULT_POSE_MODEL = REPO_ROOT / "yolov8n-pose.pt"
 DEFAULT_WEAPON_CONF = 0.35
 
