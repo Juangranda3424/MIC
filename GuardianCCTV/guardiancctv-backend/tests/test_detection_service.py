@@ -128,8 +128,8 @@ class AnalyzeTest(unittest.TestCase):
 
         WeaponPoseDetector(weapons, pose, device="cpu", weapon_conf=0.5).analyze(blank_frame())
 
-        self.assertEqual(weapons.calls, [{"conf": 0.5, "device": "cpu", "verbose": False}])
-        self.assertEqual(pose.calls, [{"device": "cpu", "verbose": False}])
+        self.assertEqual(weapons.calls, [{"conf": 0.5, "device": "cpu", "half": False, "verbose": False}])
+        self.assertEqual(pose.calls, [{"device": "cpu", "half": False, "verbose": False}])
 
 
 if __name__ == "__main__":

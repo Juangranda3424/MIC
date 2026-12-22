@@ -6,7 +6,7 @@ pip install -r requirements.txt
 
 Cada stream de cámara pasa por `services/detection_service.py`: detecta armas y, si hay alguna, usa el modelo de pose para saber si está empuñada. Las cajas se dibujan en rojo (riesgo alto), amarillo (medio) o gris (bajo).
 
-- Modelos por defecto: `ml/experiments/exp_yolo26n_v2-3/weights/best.pt` y `yolov8n-pose.pt` en la raíz del repositorio. Se pueden cambiar con `WEAPON_MODEL_PATH` y `POSE_MODEL_PATH` (ver `.env-example`).
+- Modelos por defecto: `ml/experiments/yolo26s_main_1280/weights/best.pt` y `yolov8n-pose.pt` en la raíz del repositorio. Se pueden cambiar con `WEAPON_MODEL_PATH` y `POSE_MODEL_PATH` (ver `.env-example`).
 - `DETECTION_DEVICE=auto` usa la GPU si hay CUDA y si no, la CPU.
 - Si falta un modelo, el WebSocket responde `{"error": "weapon model not found: ..."}` y se cierra.
 
