@@ -78,11 +78,13 @@ python -m ml.data_cleaning.s10_export \
 
 ## 4. Entrenar
 
-Este comando entrena el modelo que usa el backend:
-
 ```bash
-python -m ml.scripts.train --variant main --imgsz 1280 --name yolo26s_main_1280
+python -m ml.scripts.train --variant main --imgsz 1280 --name nombre_nuevo
 ```
+
+Antes hay que instalar Albumentations (ver [Aumentación de datos](#aumentación-de-datos)).
+Este comando **no** reproduce el modelo que usa el backend, que se entrenó con una
+versión anterior del script (ver [Reproducir los modelos actuales](#reproducir-los-modelos-actuales)).
 
 Hay dos variantes, entrenadas con las mismas imágenes:
 
@@ -101,6 +103,59 @@ python -m ml.scripts.train --model ruta/al/modelo.pt --name nombre_nuevo
 Cada ejecución se guarda en `ml/experiments/<nombre>/`, con los pesos en
 `weights/best.pt` y `weights/last.pt`. Conviene usar un nombre nuevo para cada
 ejecución relevante de la tesis.
+
+### Aumentación de datos
+
+`ml/scripts/train.py` aplica, solo a las imágenes de entrenamiento, la configuración
+predeterminada de Ultralytics (tono, saturación, brillo, traslación, escala, volteo
+horizontal y mosaico) y agrega:
+
+| Transformación | Valor |
+|---|---|
+| Rotación | hasta ±10° |
+| Desenfoque | núcleo de 3 a 5 píxeles, probabilidad 0,1 |
+| Contraste | hasta ±20 %, probabilidad 0,3 |
+
+El desenfoque y el contraste necesitan Albumentations. Sin ese paquete, el script se
+detiene antes de entrenar. Se instala sin dependencias para que no agregue
+`opencv-python-headless` sobre `opencv-python`:
+
+```bash
+python -m pip install --no-deps albumentations==2.0.8 albucore==0.0.24
+python -m pip install pydantic scipy simsimd==6.5.16 stringzilla==5.3.2
+```
+
+### Reproducir los modelos actuales
+
+Estos cuatro modelos se entrenaron **sin rotación, desenfoque ni contraste**, con el
+`train.py` anterior al commit `b7ff0c2`:
+
+| Modelo | Variante | Resolución |
+|---|---|---|
+| `yolo26s_main` | `main` | 640 |
+| `yolo26s_no_onp` | `no_onp` | 640 |
+| `yolo26s_main_1280` (el del backend) | `main` | 1280 |
+| `yolo26s_no_onp_1280` | `no_onp` | 1280 |
+
+Para reproducirlos se extrae esa versión del script en `ml/experiments/`, que git ignora:
+
+```bash
+git show b7ff0c2^:ml/scripts/train.py > ml/experiments/train_sin_aumento.py
+
+python ml/experiments/train_sin_aumento.py --variant main --name yolo26s_main
+python ml/experiments/train_sin_aumento.py --variant no_onp --name yolo26s_no_onp
+python ml/experiments/train_sin_aumento.py --variant main --imgsz 1280 --batch 6 --name yolo26s_main_1280
+python ml/experiments/train_sin_aumento.py --variant no_onp --imgsz 1280 --batch 6 --name yolo26s_no_onp_1280
+```
+
+- **Entorno sin Albumentations:** si está instalado, Ultralytics agrega por su cuenta
+  desenfoque, escala de grises y CLAHE con probabilidad 0,01. Conviene un entorno aparte.
+- **Batch:** a 1280 px es 6. A 640 px se elige según la memoria de la GPU, así que puede
+  variar en otro equipo.
+- **Nombres:** si la carpeta ya existe, Ultralytics agrega un número y no la sobrescribe.
+
+Un modelo entrenado con el `train.py` actual no es comparable con estos cuatro para
+medir el efecto de la clase o de la resolución, porque también cambia la aumentación.
 
 ## 5. Evaluar sobre test
 
