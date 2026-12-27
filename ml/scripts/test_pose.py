@@ -5,8 +5,8 @@ imprime con qué frecuencia fueron visibles los puntos del brazo (hombros,
 codos, muñecas).
 
 Uso:
-    python ml/scripts/test_pose.py tests/videos/video.mp4
-    python ml/scripts/test_pose.py tests/videos/video.mp4 --model yolov8s-pose.pt
+    python ml/scripts/test_pose.py /path/to/video.mp4
+    python ml/scripts/test_pose.py /path/to/video.mp4 --model yolov8s-pose.pt
 """
 
 import argparse

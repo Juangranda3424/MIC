@@ -173,11 +173,12 @@ confianza se elige con val, nunca con test.
 
 ## 6. Probar sobre un video
 
+Pasa la ruta de cualquier video (el repositorio no incluye videos de prueba).
 Ejecuta el detector de armas y el modelo de pose, y guarda el video anotado en
 `runs/weapon_pose/`:
 
 ```bash
-python -m ml.scripts.test_weapon_pose tests/videos/prueba.mp4 \
+python -m ml.scripts.test_weapon_pose /ruta/a/tu/video.mp4 \
   --weapons ml/experiments/yolo26s_main_1280/weights/best.pt
 ```
 

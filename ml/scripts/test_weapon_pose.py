@@ -11,8 +11,8 @@ Colores en el video:
     círculos verdes: muñecas visibles; el radio es la tolerancia de esa persona.
 
 Uso:
-    python ml/scripts/test_weapon_pose.py tests/videos/video.mp4
-    python ml/scripts/test_weapon_pose.py tests/videos/video.mp4 --max-frames 50
+    python ml/scripts/test_weapon_pose.py /path/to/video.mp4
+    python ml/scripts/test_weapon_pose.py /path/to/video.mp4 --max-frames 50
 """
 
 import argparse
