@@ -30,7 +30,7 @@
 
 ## Arquitectura del prototipo
 
-- [Backend](backend-docs/arquitectuta.md)
+- [Backend](backend-docs/arquitectura.md)
 - [Frontend](frontend-docs/arquitectura.md)
 
 ## Guías junto al código
