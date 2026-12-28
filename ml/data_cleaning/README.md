@@ -78,7 +78,7 @@ ml/data_cleaning/
 ├── s08b_merge/          stage 8b: merge several s08 datasets (hardlinks) with combined leakage checks
 ├── s10_export/          stage 10: validated export with data.yaml, dataset card, checksums
 ├── profiles/            per-dataset JSON profiles (see profiles/README.md)
-├── recording_plan/      own recordings plan: scenes, cameras, locations and the 112-take shot list
+├── recording_plan/      own recordings plan: scenes, cameras, locations and the 138-take shot list
 ├── common/              code shared by stages (categories, non-dangerous objects, profile loader, CSV, splits, review server)
 ├── pipelines/          per-dataset pipeline files for the orchestrator
 ├── run/                orchestrator: run stages X..Y with one command (`python -m ml.data_cleaning.run`)
@@ -163,7 +163,7 @@ Warnings only (known UCLM limitations): subjects shared across splits, cameras m
 
 Mock Attack has its own frozen config, `s00_split/config/split_groups_mock_attack.json` (pass it with `--config`): `location_id` is the camera view, so each camera lands in one split: train `Cam5` (173 of the 210 knife boxes, counted before exclusions), val `Cam1`, test `Cam7` (7 segments frozen). The camera warnings are expected there. The UCLM config is unchanged, but its frozen test was taken before long firearms were excluded: 33 of its 68 videos are `Machine_Gun`, so `s00_split` fails on UCLM until the test set is frozen again with the workflow below. The Mock Attack frozen test is video-level and still holds.
 
-Own recordings have `s00_split/config/split_groups_own_recordings.json`: the group is the location, `P001` train, `P002` val, `P003` test (see `recording_plan/README.md`), and `pipelines/own_recordings.json` passes it with `--config`. `frozen_test` is null until the first real run; then run `--freeze` and commit the config.
+Own recordings have `s00_split/config/split_groups_own_recordings.json`: the group is the location, `P001` and `P002` train, `P003` val, `P004` test (see `recording_plan/README.md`), and `pipelines/own_recordings.json` passes it with `--config`. `frozen_test` is null until the first real run; then run `--freeze` and commit the config.
 
 Freeze workflow: `--freeze` stores the current test video ids and hashes in the config. Every later run must reproduce that exact test set. To change it on purpose, run `--unfreeze`, edit the config, then `--freeze` again, and commit the config.
 

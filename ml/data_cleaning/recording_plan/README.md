@@ -2,12 +2,13 @@
 
 Recording plan for the team's own videos (profile `profiles/own_recordings.json`). It fills what the public datasets lack: knives (UCLM has none), people other than UCLM's `V1`, and the short non-dangerous objects (ONP, `common/onp_objects.py`) recorded with the same gesture as a weapon.
 
-A detailed field guide in Spanish, with every take described step by step, is in [`docs/PROC/PROC-02-guia-grabacion.md`](../../../docs/PROC/PROC-02-guia-grabacion.md). `shot_list.csv` lists the 112 takes with the exact file names that `s00_register` expects. Print it or carry it on a phone and fill `recorded`, `object_used` and `notes` during the session.
+A detailed field guide in Spanish, with every take described step by step, is in [`docs/PROC/PROC-02-guia-grabacion.md`](../../../docs/PROC/PROC-02-guia-grabacion.md). `shot_list.csv` lists the 138 takes with the exact file names that `s00_register` expects. Print it or carry it on a phone and fill `recorded`, `object_used` and `notes` during the session.
 
 ## Resources
 
 - 2 people, each recording their own part alone: `V01` with phone `C01`, `V02` with phone `C02`.
 - 1 replica handgun and 1 knife, shared: while one person records the `AF` takes, the other records `CU`, `ONP` and `SO`, then the replica changes hands.
+- A bench, low wall or box at the middle mark of every location, to rest the weapon on in the pickup takes.
 - 9 short ONP objects: celular, billetera, llaves, botella, control_remoto, linterna, tarjeta, secador, taladro. The long confusers of the list (paraguas, escoba, baston, tripode) are not recorded: the thesis scope is handguns and knives.
 - 4 locations on the university campus, each recorded by one person, by day only:
 
@@ -36,24 +37,30 @@ The model is deployed on fixed surveillance cameras, so the phone must look like
 | Class | Scenes | Takes `V01` | Takes `V02` |
 |---|---|---|---|
 | `AF` | handgun_draw, handgun_walk, handgun_aim | 6 (each scene with both hands) | 6 (each scene with both hands) |
-| `CU` | knife_draw, knife_walk, knife_aim | 6 (each scene with both hands) | 12 (each scene with both hands, twice, in another direction) |
-| `ONP` | short_confuser, same gesture as handgun_draw | 15 (one per object, plus a second one for llaves, botella, control_remoto, linterna, secador and taladro) | 9 (one per object) |
+| `AF` | handgun_pickup: the replica rests at the middle mark; the person walks in, picks it up and walks on | 1 | 1 |
+| `CU` | knife_draw, knife_walk, knife_aim | 12 (each scene with both hands, twice, in another direction) | 12 (each scene with both hands, twice, in another direction) |
+| `CU` | knife_pickup: the knife rests at the middle mark; the person walks in, picks it up and walks on | 1 | 1 |
+| `ONP` | short_confuser, same gesture as handgun_draw | 18 (two per object) | 9 (one per object) |
 | `SO` | empty_hands: walk and "aim" with the empty hand | 1 | 1 |
-| Total | | 28 | 28 |
+| Total | | 39 | 30 |
 
-`aim` points at a spot outside the frame: each person records alone, so there is no second person to threaten. The ONP takes use the same gesture as the weapon on purpose: the model must learn the object, not the movement.
+`aim` points at a spot outside the frame: each person records alone, so there is no second person to threaten. The ONP takes use the same gesture as the weapon on purpose: the model must learn the object, not the movement. The pickup takes start with the weapon resting and nobody in the frame for 3 s, so they hold weapons that are visible but not held (about 20 s per take).
 
 In every take the person walks from far (10-12 m) through medium (6-8 m) to near (3-4 m), so `distance` is `far_to_near`. The direction (front, side, back turning) rotates in `shot_list.csv`. Change clothes between locations.
 
-Totals: 4 locations x 28 takes = 112 takes (`AF` 24, `CU` 36, `ONP` 48, `SO` 4; train 56, val 28, test 28), about 28 min of video at about 15 s per take. Few `SO` takes on purpose: the background share is already above the 0-10 % target.
+Totals: 2 x 39 + 2 x 30 = 138 takes (`AF` 28, `CU` 52, `ONP` 54, `SO` 4; train 78, val 30, test 30), about 35 min of video at about 15 s per take (20 s for the pickups). `V01` records 78 takes and `V02` 60. Few `SO` takes on purpose: the background share is already above the 0-10 % target.
 
-### Why 112 takes
+### Why 138 takes
 
 Frames are extracted at 2 fps and the object is visible for at least 5 s, so a take guarantees about 10 labelled instances.
 
+The plan was raised from 112 takes after the first trainings (`main_1280`, three seeds, test of `merged_v1`): handgun AP50 0.495 ± 0.047, knife AP50 0.035 ± 0.011 and recall 0 for `objeto_no_peligroso`.
+
+- Knives in train: the only surveillance-camera knives are 172 Mock Attack boxes; the other 2347 come from Sohas close-ups. `V01` now records every knife scene twice (24 takes, about 240 instances).
 - Knives are the bottleneck in val and test: Mock Attack keeps 12 boxes (2 segments) in val and 24 (3 segments) in test after the long-firearm exclusion, UCLM has none and Sohas is train only. 12 own takes per split add about 120 instances each.
 - Handguns: the public data already gives 275 boxes in val and 571 in test (UCLM + Mock Attack, before redundancy), so 6 own takes per split are enough to add the new locations.
-- ONP: the inventory minimum per object is 30 instances in train and 10 in val and test (`s06_onp_inventory`). One take per object covers val and test only if the object is really visible for 5 s. In train, Sohas covers celular, billetera and tarjeta; the other six need 4 takes (about 40 instances).
+- ONP: the inventory minimum per object is 30 instances in train and 10 in val and test (`s06_onp_inventory`). One take per object covers val and test only if the object is really visible for 5 s. Sohas does not cover any object for surveillance cameras: its boxes are about 19 times wider per side than the Mock Attack test boxes at imgsz 1280, and celular is 43 of the 54 test boxes the model missed. Every object now has 4 train takes (about 40 instances).
+- Pickups: "held" was true for 94 % of the true and 97 % of the false detections, because almost every test weapon is held, so the pose rule could not be measured. One handgun and one knife pickup per location give visible weapons that are not held.
 
 The 100-instance order of magnitude for weapons in val and test is a team criterion, not a published threshold. Takes of the same person and place are correlated: more takes do not replace more people or places.
 
